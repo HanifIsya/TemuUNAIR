@@ -1,8 +1,8 @@
 # TemuUNAIR — Kontrak API
 
-> Status: **draf v1** (belum diimplementasikan). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
+> Status: **v1.1** (diimplementasikan bertahap — Prompt 1: auth & profil). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
 > Field objek respons disamakan dengan `lib/app/models.dart` (camelCase) agar `fromJson` di Flutter
-> memetakan 1:1; field tambahan diberi tanda **(+)**. Bagian ⚠️ memakai default yang belum final.
+> memetakan 1:1; field tambahan diberi tanda **(+)**.
 
 ## 0. Konvensi
 
@@ -63,7 +63,7 @@ dengan `canManage` atas entitas (wilayah atau super admin) · `super` = super ad
 | `color` | Label warna; bila `colorCode = "lainnya"` berisi teks `colorOther`. |
 | `date` | `d MMM yyyy, HH.mm` WIB (tanpa jam bila `occurredTime` null). |
 | `score` | Skor match tertinggi yang relevan bagi penonton; `null` bila tidak ada ≥ `min_score`. |
-| `owner` | Nama tampilan pelapor: nama depan + inisial ⚠️(9). `admin_titip` → `"Admin L&F"`. Admin melihat nama lengkap. |
+| `owner` | Nama tampilan pelapor: nama depan + inisial. `admin_titip` → `"Admin L&F"`. Admin melihat nama lengkap. |
 | `source` | `user` \| `admin_titip`. |
 | `adminNotes` | Hanya terisi untuk admin. |
 
@@ -117,7 +117,7 @@ dengan `canManage` atas entitas (wilayah atau super admin) · `super` = super ad
 }
 ```
 
-`condition` = label (FE menampilkannya langsung); kode di `conditionCode`. `overdue` ⚠️(8): `tersimpan` > 90 hari.
+`condition` = label (FE menampilkannya langsung); kode di `conditionCode`. `overdue`: `tersimpan` > 90 hari.
 
 ### 1.4 `Conversation` — cocok `class Conversation`
 
@@ -151,7 +151,7 @@ Selalu dari sudut pandang penonton (field nama = lawan bicara).
 ```
 
 - `reportStatus` & `transactionStatus` = **label** (FE `ChatList` membandingkan label); kode di `...Code`.
-- `name` = nama lengkap (boleh, karena klaim sudah disetujui ⚠️(9)).
+- `name` = nama lengkap (boleh, karena klaim sudah disetujui).
 - `myRole`: `owner` (pengklaim) \| `holder` (penemu/admin).
 - `time`: `HH.mm` hari ini, `Kemarin`, nama hari singkat (≤ 7 hari), selain itu `dd MMM`.
 - `avatarUrl` = foto profil pengguna, **tidak pernah** foto barang. Urutan list: `lastMessageAt` desc.
@@ -219,7 +219,7 @@ Ciri khusus tidak pernah termasuk dalam atribut yang dibandingkan/ditampilkan.
 |---|---|
 | `proofText`, `ciriAnswer`, `proofImages` | pengklaim, verifikator (penemu bila bukan sengketa), admin |
 | `referenceCiriKhusus` (= `reports.ciri_khusus`) | **hanya** verifikator & admin — tidak pernah ke pengklaim |
-| `claimant.*` untuk penemu | nama depan + inisial sebelum disetujui ⚠️(9) |
+| `claimant.*` untuk penemu | nama depan + inisial sebelum disetujui |
 
 `verifier`: `penemu` \| `admin`. `canReview` dihitung server (penemu non-sengketa, atau admin*).
 
@@ -289,6 +289,12 @@ Admin: `position` ("Petugas Kampus B"), `lokasiPenugasan { id, name, path: "Kamp
 ### `GET /auth/me` — user → 200 `{ "data": User }` · 401 → FE ke `session-expired`.
 ### `POST /auth/logout` — user → menaikkan `token_version` (semua sesi akun berakhir). 204.
 
+### Utilitas
+| Method | Path | Auth | Respons |
+|---|---|---|---|
+| GET | `/health` | — | 200 `{ "data": { "status": "ok", "time": "…" } }` — cek server + DB (dipakai skrip uji) |
+| GET | `/admin/health` | admin | 200 `{ "data": { "status": "ok", "role": "admin", "isSuperAdmin": false } }` — memverifikasi otorisasi role (user → 403, tanpa token → 401) |
+
 ---
 
 ## 3. Profil, meta, berkas
@@ -299,7 +305,7 @@ Admin: `position` ("Petugas Kampus B"), `lokasiPenugasan { id, name, path: "Kamp
 ```json
 { "email": "maysha.putri@unair.ac.id", "phone": "081234567890", "avatarUrl": "http://localhost:3000/uploads/a1.jpg" }
 ```
-Field lain (`name`, `nimNip`, `role`, `faculty`, `studyProgram`, `lokasiPenugasan`) → 422 ⚠️(9). 200 `User`.
+Field lain (`name`, `nimNip`, `role`, `faculty`, `studyProgram`, `lokasiPenugasan`) → 422. 200 `User`.
 
 ### `PATCH /me/settings` — user
 ```json
@@ -406,7 +412,9 @@ Hanya status publik (bukan `menunggu_verifikasi`/`ditolak`/`dibatalkan`).
 | `condition` | wajib bila `found` |
 | `imageUploadId` | wajib bila `found` (upload `purpose=report` milik penonton), opsional bila `lost` |
 
-201 `ReportDetail` (`menunggu_verifikasi` ⚠️(7)). Efek: riwayat status, notifikasi `report`.
+201 `ReportDetail` (`menunggu_verifikasi`). Efek: riwayat status, notifikasi `report`, matching langsung
+dijalankan (hasil terlihat oleh pelapor bila laporan lawan terverifikasi; notifikasi ke pihak lawan setelah kedua
+laporan terverifikasi — backend-design §5.1).
 
 ### `PATCH /reports/{kode}` — pelapor
 Subset field `POST /reports` (kecuali `type`). 403 bukan pelapor · 409 status tidak bisa diedit. Memicu hitung ulang matching. 200 `ReportDetail`.
@@ -537,7 +545,7 @@ Tanggal+waktu di masa depan; `meetingLocationId` harus titik temu aktif; `note` 
 `proposeNew` opsional → yang lama `dibatalkan`, usulan baru `menunggu_konfirmasi`. 200 `Handover` terbaru.
 
 ### `GET /handovers/{kode}/qr` — **pemilik** (`owner`)
-Hanya saat `terjadwal`. Setiap panggilan me-rotasi token (token lama gugur). Berlaku 30 menit ⚠️.
+Hanya saat `terjadwal`. Setiap panggilan me-rotasi token (token lama gugur). Berlaku 30 menit.
 ```json
 { "data": { "handoverId": "TRX-UNAIR-90241", "qrPayload": "temuunair:v1:TRX-UNAIR-90241:Q2ZsT0x…", "expiresAt": "2025-10-12T06:30:00Z", "item": { "id": "TMU-2481", "name": "AirPods Pro Gen 2" } } }
 ```
@@ -648,7 +656,7 @@ membuka kembali status final wajib `statusReason`. Memindah `locationId` ke luar
 | Method | Path | Auth | Keterangan |
 |---|---|---|---|
 | GET | `/admin/inventory` | admin | Query `q`, `status`, `categoryId`, `locationId`, `scope`, `incoming=true`, `overdue=true`. List `InventoryItem`. |
-| POST | `/admin/inventory` | admin* | Laporan found **pengguna** yang barangnya dibawa ke kantor: `{ "reportId": "TMU-2466", "condition": "baik", "storage": { "locationId": 7, "cabinet": "Lemari C", "storageCode": "C-02" } }` → 201 `InventoryItem`. 409 bila sudah ada inventory / bukan found. Holder klaim berikutnya = admin. |
+| POST | `/admin/inventory` | admin* | Laporan found **pengguna** yang barangnya dibawa ke kantor: `{ "reportId": "TMU-2466", "condition": "baik", "storage": { "locationId": 7, "cabinet": "Lemari C", "storageCode": "C-02" } }` → 201 `InventoryItem`. 409 bila sudah ada inventory / bukan found. Verifikator klaim tetap penemu; admin wilayah boleh memindai QR saat pengambilan. |
 | GET | `/admin/inventory/{kode}` | admin | `InventoryItem` + `report: Report` |
 | PATCH | `/admin/inventory/{kode}` | admin* | `{ "condition": "rusak_ringan", "storage": {…}, "status": "selesai", "note": "…" }`. Status `sudah_diambil` hanya lewat serah terima → 409. `tidak_aktif` wajib `note`. Pindah ke luar wilayah → 403. |
 | GET | `/admin/inventory/{kode}/history` | admin | `[ { "action": "pindah_lokasi", "before": {…}, "after": {…}, "by": "Admin Putri", "note": "…", "at": "…" } ]` |
@@ -677,8 +685,8 @@ membuka kembali status final wajib `statusReason`. Memindah `locationId` ke luar
 | Method | Path | Auth | Body | Respons |
 |---|---|---|---|---|
 | GET | `/admin/categories` | admin | — | list `Category` (termasuk nonaktif) |
-| POST | `/admin/categories` | super ⚠️ | `{ "name": "Jam tangan", "sortOrder": 9 }` | 201 `Category`; 409 nama/slug duplikat |
-| PATCH | `/admin/categories/{id}` | super ⚠️ | `{ "name": "…", "sortOrder": 3, "active": false }` | 200 `Category`. Tidak ada DELETE (laporan lama tetap merujuk). `Lainnya` tidak bisa dinonaktifkan (409). |
+| POST | `/admin/categories` | super | `{ "name": "Jam tangan", "sortOrder": 9 }` | 201 `Category`; 409 nama/slug duplikat |
+| PATCH | `/admin/categories/{id}` | super | `{ "name": "…", "sortOrder": 3, "active": false }` | 200 `Category`. Tidak ada DELETE (laporan lama tetap merujuk). `Lainnya` tidak bisa dinonaktifkan (409). |
 
 ### Matching
 | Method | Path | Auth | Body / Query | Respons |
@@ -686,7 +694,7 @@ membuka kembali status final wajib `statusReason`. Memindah `locationId` ke luar
 | GET | `/admin/matches` | admin | `band`, `status`, `minScore`, `scope` | list `Match` |
 | PATCH | `/admin/matches/{id}` | admin* | `{ "status": "ditinjau" }` | `Match` |
 | GET | `/admin/match-config` | admin | — | `MatchConfig` |
-| PUT | `/admin/match-config` | super ⚠️ | `MatchConfig` tanpa `updated*` | `MatchConfig` |
+| PUT | `/admin/match-config` | super | `MatchConfig` tanpa `updated*` | `MatchConfig` |
 
 ```json
 { "minScore": 75, "highScore": 85, "weights": { "semantic": 0.3, "attribute": 0.25, "visual": 0.2, "location": 0.15, "time": 0.1 }, "dateWindowDays": 14, "updatedBy": "Admin Putri", "updatedAt": "2025-10-10T02:00:00Z" }
@@ -699,7 +707,7 @@ Bobot di atas hanya nilai awal seed, bukan bobot final (README §7.4).
 |---|---|---|---|---|
 | GET | `/admin/users` | admin | `q` (nama/NIM/NIP), `faculty`, `studyProgram`, `status`, `role` | list `AdminUserRow` |
 | GET | `/admin/users/{id}` | admin | — | `AdminUserDetail` |
-| POST | `/admin/users/{id}/status` | admin ⚠️ | `{ "status": "ditangguhkan", "reason": "Laporan palsu berulang" }` | `AdminUserDetail` |
+| POST | `/admin/users/{id}/status` | admin | `{ "status": "ditangguhkan", "reason": "Laporan palsu berulang" }` | `AdminUserDetail` |
 
 `AdminUserRow`:
 ```json

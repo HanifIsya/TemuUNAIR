@@ -229,12 +229,19 @@ saya commit manual lalu bilang "lanjut". Jangan commit/push sendiri.
 
 ---
 
-## Tabel status acuan (boleh disesuaikan di Prompt 0)
+## Tabel status acuan
 
-| Entitas | Kode | Label FE |
+> Diselaraskan dengan `docs/backend-design.md` §4 (sumber kebenaran). Kode disimpan di DB; label dikirim
+> backend sebagai `statusLabel`. Selisih nama endpoint/aturan di teks Prompt 1–5 di atas dicatat di
+> `docs/backend-design.md` §6.2 — bila berbeda, ikuti `backend-design.md` dan `api-contract.md`.
+
+| Entitas | Kode | Label FE (`statusLabel`) |
 |---|---|---|
-| Laporan | `menunggu_verifikasi`, `aktif`, `potensi_cocok`, `menunggu_klaim`, `proses_verifikasi`, `menunggu_pertemuan`, `terjadwal`, `selesai`, `ditolak`, `dibatalkan` | Menunggu Verifikasi, Aktif, Menemukan Potensi Kecocokan, Menunggu Klaim, Dalam Proses Verifikasi, Menunggu Pertemuan, Terjadwal, Selesai, Ditolak, Dibatalkan |
-| Klaim | `menunggu`, `perlu_bukti`, `sengketa`, `disetujui`, `ditolak` | — |
-| Serah terima | `menunggu_jadwal`, `terjadwal`, `selesai`, `batal` | Menunggu Jadwal, Terjadwal, Selesai |
-| Inventory | `tersimpan`, `menunggu_pengambilan`, `dijadwalkan_diambil`, `sudah_diambil`, `selesai`, `tidak_aktif` | Tersimpan, Menunggu Pengambilan, … |
-| Matching | `high`, `review`, `low` | Potensi tinggi, Perlu ditinjau, Rendah |
+| Laporan | `menunggu_verifikasi`, `aktif`, `menunggu_klaim`, `tersimpan_lnf`, `potensi_cocok`, `proses_verifikasi`, `menunggu_pertemuan`, `terjadwal`, `selesai`, `ditolak`, `dibatalkan` | Menunggu Verifikasi, Aktif, Menunggu Klaim, Tersimpan di Lost & Found, Menemukan Potensi Kecocokan, Dalam Proses Verifikasi, Menunggu Pertemuan, Terjadwal, Selesai, Ditolak, Dibatalkan |
+| Klaim | `menunggu_verifikasi`, `disetujui`, `ditolak`, `dibatalkan`, `selesai` (+ flag `disputed` untuk sengketa) | Menunggu Verifikasi, Disetujui, Ditolak, Dibatalkan, Selesai |
+| Serah terima | `menunggu_konfirmasi`, `terjadwal`, `selesai`, `dibatalkan`, `kedaluwarsa` | Menunggu Konfirmasi, Terjadwal, Selesai, Dibatalkan, Kedaluwarsa |
+| Inventory | `tersimpan`, `menunggu_pengambilan`, `dijadwalkan_diambil`, `sudah_diambil`, `selesai`, `tidak_aktif` | Tersimpan, Menunggu Pengambilan, Dijadwalkan untuk Diambil, Sudah Diambil, Selesai, Tidak Aktif |
+| Percakapan | `aktif`, `menunggu_jadwal`, `terjadwal`, `selesai`, `ditutup` | Aktif, Menunggu Jadwal, Terjadwal, Selesai, Ditutup |
+| Akun | `aktif`, `ditangguhkan`, `diblokir` | Aktif, Ditangguhkan, Diblokir |
+| Matching (band) | `tinggi`, `tinjau`, `rendah` | Potensi kecocokan tinggi, Perlu ditinjau, Kecocokan rendah |
+| Matching (status) | `baru`, `ditinjau`, `diabaikan` | Baru, Ditinjau, Diabaikan |

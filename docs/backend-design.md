@@ -1,8 +1,7 @@
 # TemuUNAIR — Desain Backend
 
-> Status: **draf v1** — keputusan tim putaran 1 sudah diterapkan. Bagian bertanda ⚠️ masih memakai
-> usulan default dan menunggu keputusan (poin 7–9, lihat §6). Kontrak endpoint rinci ada di
-> [`api-contract.md`](./api-contract.md).
+> Status: **v1.1 — final untuk implementasi** (semua keputusan 1–12 sudah diambil, lihat §6).
+> Kontrak endpoint rinci ada di [`api-contract.md`](./api-contract.md).
 
 Sumber: `README.md` §3–8 (§8 "Claim Verification and Handover" **terpotong di repo** — alur klaim
 di sini mengikuti use case "Ajukan Klaim Verifikasi" dari dokumen tugas), `lib/app/models.dart`,
@@ -390,7 +389,7 @@ Route bertanda 🆕 belum ada di FE dan perlu ditambahkan pada fase integrasi (l
 | `handover-complete` | `HandoverComplete` | Referensi TRX, rating (pemilik) | `GET /handovers/{kode}`, `POST /handovers/{kode}/rating` |
 | `notifications` | `NotificationsScreen` | Filter, tandai dibaca | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all` |
 | `profile` | `ProfileScreen` | Identitas, statistik | `GET /me`, `GET /me/summary` |
-| `edit-profile` | `GenericUserPage` | Email, telepon, avatar (nama hanya-baca ⚠️) | `PATCH /me` |
+| `edit-profile` | `GenericUserPage` | Email, telepon, avatar (nama hanya-baca) | `PATCH /me` |
 | `settings` | `GenericUserPage` | Preferensi notifikasi | `PATCH /me/settings` |
 | `help`, `help-detail`, `privacy`, `about` | `GenericUserPage` | Statis | — |
 | `session-expired` | `_SessionExpired` | — | Dipicu respons **401** |
@@ -433,7 +432,7 @@ Route bertanda 🆕 belum ada di FE dan perlu ditambahkan pada fase integrasi (l
 
 | Kode | Label (API) | Nilai FE saat ini | Kapan |
 |---|---|---|---|
-| `menunggu_verifikasi` | Menunggu Verifikasi | `Menunggu verifikasi` | Laporan pengguna baru ⚠️(7) |
+| `menunggu_verifikasi` | Menunggu Verifikasi | `Menunggu verifikasi` | Laporan pengguna baru (matching sudah berjalan, lihat §5.1) |
 | `aktif` | Aktif | `Aktif`, `Terverifikasi` (lost) | Laporan **hilang** terverifikasi |
 | `menunggu_klaim` | Menunggu Klaim | `Terverifikasi` (found) | Laporan **temuan** pengguna terverifikasi |
 | `tersimpan_lnf` | Tersimpan di Lost & Found | `Tersimpan di Lost & Found` | Laporan `admin_titip` (README §6.2 langkah 8) |
@@ -496,9 +495,9 @@ Bila klaim yang disetujui dibatalkan, klaim tertahan kembali ke antrian verifika
 | `tersimpan` | Tersimpan | `Tersimpan` | Barang diterima kantor L&F |
 | `menunggu_pengambilan` | Menunggu Pengambilan | `Siap diambil` | Klaim disetujui, belum dijadwalkan |
 | `dijadwalkan_diambil` | Dijadwalkan untuk Diambil | — | Serah terima `terjadwal` |
-| `sudah_diambil` | Sudah Diambil | `Sudah diserahkan` | Otomatis saat serah terima selesai ⚠️(8) |
-| `selesai` | Selesai | `Selesai` | Admin menutup arsip ⚠️(8) |
-| `tidak_aktif` | Tidak Aktif | — | Dikeluarkan (dimusnahkan/didonasikan) setelah masa simpan, wajib alasan ⚠️(8) |
+| `sudah_diambil` | Sudah Diambil | `Sudah diserahkan` | Otomatis saat serah terima selesai |
+| `selesai` | Selesai | `Selesai` | Admin menutup arsip |
+| `tidak_aktif` | Tidak Aktif | — | Dikeluarkan (dimusnahkan/didonasikan) setelah masa simpan, wajib alasan. Barang `tersimpan` > 90 hari ditandai `overdue` |
 
 ### 4.5 Percakapan (`conversations.status`) — README §5.5
 
@@ -530,9 +529,18 @@ Bila klaim yang disetujui dibatalkan, klaim tertahan kembali ke antrian verifika
 
 ## 5. Alur kunci
 
-### 5.1 Laporan pengguna
-`POST /reports` → `menunggu_verifikasi` → admin wilayah `verify` → `aktif` (lost) / `menunggu_klaim`
-(found) → job matching → match ≥ `min_score`: `potensi_cocok` + notifikasi `match` ke kedua pelapor.
+### 5.1 Laporan pengguna & matching
+1. `POST /reports` → laporan `menunggu_verifikasi`; **matching langsung dijalankan** terhadap laporan
+   berlawanan jenis yang belum final (termasuk yang masih `menunggu_verifikasi`).
+2. **Visibilitas match** (tabel `matches`):
+   - Admin melihat semua match.
+   - Pelapor sisi A melihat match bila laporan sisi B sudah terverifikasi (status publik), **meskipun
+     laporan A sendiri masih `menunggu_verifikasi`** — pelapor tidak perlu menunggu admin untuk melihat
+     kecocokan. Match dengan laporan yang belum terverifikasi tidak pernah diperlihatkan ke pihak lawan.
+3. **Notifikasi** `match` (dan status turunan `potensi_cocok`) baru diberikan setelah **kedua** laporan
+   terverifikasi dan skor ≥ `min_score`: dikirim ke kedua pelapor saat laporan kedua diverifikasi
+   (`matches.notified = true` mencegah notifikasi ganda).
+4. Admin wilayah `verify` → `aktif` (lost) / `menunggu_klaim` (found), lalu langkah 3 dievaluasi.
 
 ### 5.2 Barang titipan admin (README §6.2)
 `POST /admin/reports {type:'found', source:'admin_titip', storage:{…}}` → satu transaksi DB:
@@ -571,14 +579,14 @@ Cadangan bila pemilik tidak bisa membuka QR: `POST /admin/inventory/{kode}/retri
 laporan → `reports.location_id`; laporan `admin_titip`/inventory → `inventory_items.location_id`;
 klaim → lokasi laporan found-nya. Endpoint baca admin tidak dibatasi; endpoint ubah → 403
 `"Di luar lokasi penugasan Anda."`. API mengirim flag `canManage` agar FE menyembunyikan tombol aksi.
-Kategori, konfigurasi matching, dan status akun pengguna bersifat global ⚠️ (siapa pun admin boleh,
-atau hanya super admin? default: konfigurasi matching & kategori = super admin; status akun = semua admin).
+Kategori dan konfigurasi matching hanya boleh diubah **super admin**; status akun pengguna boleh diubah
+**semua admin** (bukan lintas admin: mengubah status akun admin lain wajib super admin).
 
 ---
 
 ## 6. Keputusan
 
-### 6.1 Sudah diputuskan (putaran 1)
+### 6.1 Daftar keputusan
 
 | # | Keputusan |
 |---|---|
@@ -586,26 +594,30 @@ atau hanya super admin? default: konfigurasi matching & kategori = super admin; 
 | 2 | Klaim punya layar sendiri; "Hubungi pelapor" → "Ajukan Verifikasi Kepemilikan"; chat dibuka setelah klaim disetujui; verifikator = penemu, admin untuk `admin_titip` & sengketa. |
 | 3 | `source` = `user` \| `admin_titip` + `created_by_id`. Mapping FE: `deposit` → `admin_titip`, `admin` → `user` + `created_by_id` admin. |
 | 4 | `Terverifikasi` → `aktif` (lost) / `menunggu_klaim` (found); tambah `tersimpan_lnf`. |
-| 5 | Pemilik menunjukkan QR, penemu/admin memindai; token sekali pakai, disimpan hash. |
+| 5 | Pemilik menunjukkan QR, penemu/admin memindai; token sekali pakai, disimpan hash, berlaku 30 menit, dirotasi tiap kali QR dibuka. |
 | 6 | `users.lokasi_penugasan_id` + `is_super_admin`; lihat semua, ubah hanya di wilayah. |
-| 10 | Kategori dari tabel (dikelola admin); warna daftar tetap + `lainnya`. |
+| 7 | Laporan pengguna mulai `menunggu_verifikasi`; matching langsung berjalan dan terlihat oleh pelapor & admin; notifikasi ke pihak lawan setelah kedua laporan terverifikasi (§5.1). |
+| 8 | `sudah_diambil` otomatis saat serah terima selesai; `selesai` = admin menutup arsip; `tidak_aktif` manual + alasan; `overdue` bila `tersimpan` > 90 hari. |
+| 9 | Nama publik "Dimas A." + fakultas; nama lengkap setelah klaim disetujui. Pengguna hanya bisa mengubah email, telepon, avatar. |
+| 10 | Kategori dari tabel (dikelola super admin); warna daftar tetap + `lainnya`. |
 | 11 | Berkas di `backend/storage/uploads`, disajikan `GET /uploads/[file]`, di balik `StorageDriver`. |
-| 12 | `token_version` cukup. |
+| 12 | `token_version` cukup (logout = semua sesi akun berakhir). |
+| 13 | Kategori & `match_config` = super admin; status akun pengguna = semua admin. |
+| 14 | Klaim hanya untuk laporan found; penemu yang melihat laporan lost orang lain diarahkan membuat laporan found (prefill). Untuk laporan found `source=user` yang barangnya dititipkan ke kantor (punya inventory), verifikator tetap penemu; admin wilayah boleh memindai QR saat pengambilan. |
 
-### 6.2 Masih terbuka (memakai default) ⚠️
+### 6.2 Selisih dengan `docs/prompts-backend.md`
 
-| # | Pertanyaan | Default yang dipakai |
+Tabel status acuan di `prompts-backend.md` sudah diselaraskan dengan §4 dokumen ini. Teks prompt
+berikutnya masih memakai nama lama di beberapa tempat; **yang berlaku adalah dokumen ini dan
+`api-contract.md`**:
+
+| Prompt | Teks di prompts-backend.md | Yang berlaku |
 |---|---|---|
-| 7 | Laporan pengguna wajib diverifikasi admin sebelum publik? | **Ya** — `menunggu_verifikasi` sampai admin wilayah lokasi laporan memverifikasi. |
-| 8 | Beda `sudah_diambil` vs `selesai`; masa simpan `tidak_aktif` | `sudah_diambil` otomatis saat serah terima selesai; `selesai` saat admin menutup arsip; `tidak_aktif` manual dengan alasan; daftar inventory menandai `overdue` bila > 90 hari `tersimpan`. |
-| 9 | Privasi nama pelapor & edit nama | Detail publik: nama depan + inisial ("Dimas A.") + fakultas; nama lengkap tampil di percakapan setelah klaim disetujui. Nama, NIM/NIP, fakultas, prodi hanya-baca bagi pengguna; yang bisa diubah: email, telepon, avatar. |
-| — | Kewenangan kategori & konfigurasi matching | Super admin saja; status akun pengguna boleh semua admin (§5.5). |
-| — | Konsekuensi klaim hanya untuk laporan found | Penemu yang melihat laporan lost orang lain diarahkan membuat laporan found (prefill) — matching yang menghubungkan, lalu pemilik mengajukan klaim. |
-
-### 6.3 Catatan
-
-- `docs/prompts-backend.md` disebut sudah ditambahkan, tetapi **belum ada di working tree maupun
-  riwayat git** saat dokumen ini diperbarui. Tabel status §4 belum dicocokkan dengannya.
+| 1 | `PATCH /api/auth/me` | `PATCH /api/me` (+ `GET /api/me`); `GET /api/auth/me` tetap ada |
+| 2 | `/api/reports/mine`, `/api/search`, `/api/home`, `/api/saved/:kode`, `GET /api/categories`, `PATCH /api/notifications/...` | `/api/me/reports`, `GET /api/reports?q=…`, `/api/reports/recommendations`, `/api/me/saved/{kode}`, `GET /api/meta`, `POST /api/notifications/...` |
+| 3 | band `high/review/low`; autofill 503 bila AI kosong; `/api/admin/matching` | band `tinggi/tinjau/rendah`; 200 `available:false`; `/api/admin/matches` |
+| 4 | klaim `request_more`/`perlu_bukti`, status `sengketa`, "disetujui otomatis menolak klaim lain", percakapan per kandidat | tanpa `perlu_bukti`; sengketa = flag `disputed`; klaim lain **ditahan** lalu ditolak otomatis saat serah terima selesai (§4.2); percakapan per klaim disetujui |
+| 5 | `source = user_reported \| dititipkan_admin`; akun `suspended/blocked` | `user \| admin_titip`; `ditangguhkan/diblokir` |
 
 ---
 
