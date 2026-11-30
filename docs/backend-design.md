@@ -1,0 +1,636 @@
+# TemuUNAIR — Desain Backend
+
+> Status: **draf v1** — keputusan tim putaran 1 sudah diterapkan. Bagian bertanda ⚠️ masih memakai
+> usulan default dan menunggu keputusan (poin 7–9, lihat §6). Kontrak endpoint rinci ada di
+> [`api-contract.md`](./api-contract.md).
+
+Sumber: `README.md` §3–8 (§8 "Claim Verification and Handover" **terpotong di repo** — alur klaim
+di sini mengikuti use case "Ajukan Klaim Verifikasi" dari dokumen tugas), `lib/app/models.dart`,
+`lib/app/app_state.dart`, `lib/app/seed.dart`, `lib/main.dart`, dan `lib/screens/*.dart`.
+
+---
+
+## 1. Prinsip desain
+
+1. **Status:** DB menyimpan kode mesin (`snake_case`); API mengirim `status` (kode) **dan**
+   `statusLabel` (label Indonesia).
+2. **ID tampilan ≠ primary key.** `id BIGSERIAL` internal + kolom `kode` unik: laporan `TMU-xxxx`,
+   inventory `INV-xxx`, klaim `KLM-xxxx`, serah terima `TRX-UNAIR-xxxxx`.
+3. **Role dari DB/JWT, bukan dari UI.** Toggle portal di layar login hanya bisa *menolak* (403).
+4. **Data sensitif terisolasi.** `ciri_khusus`, `nomor_seri`, bukti klaim (`proof_text`,
+   `ciri_answer`, foto bukti) di kolom/berkas tersendiri; hanya diserialisasi untuk pemiliknya,
+   verifikator, dan admin.
+5. **Klaim dulu, chat kemudian.** Percakapan transaksi **baru dibuat sistem setelah klaim
+   disetujui**, sehingga ciri khusus tidak bisa dipancing lewat chat.
+6. **Satu proses → laporan + inventory.** Barang titipan admin dicatat lewat satu endpoint,
+   satu transaksi DB.
+7. **Chat lock per percakapan/transaksi** (`conversations.locked_at`).
+8. **Matching = rekomendasi.** Bobot & ambang di `match_config`, dapat diubah admin.
+9. **Wilayah admin:** admin boleh **melihat** semua data, tetapi hanya boleh **mengubah**
+   laporan/inventory/klaim di subtree `lokasi_penugasan`-nya; `is_super_admin` melewati batas ini.
+10. **Data terkontrol untuk matching:** kategori dari tabel `categories` (dikelola admin); warna dari
+    daftar tetap + `lainnya` dengan teks bebas.
+11. **Berkas** disimpan di `backend/storage/uploads` (bukan `public/`, karena `next start` tidak
+    menyajikan berkas baru) dan disajikan route `GET /uploads/[file]`, di balik antarmuka
+    `StorageDriver` (`put`, `get`, `delete`) agar bisa diganti Supabase Storage/S3.
+12. **Waktu:** `timestamptz` (UTC) di DB; label tampilan diformat `Asia/Jakarta` (WIB).
+
+---
+
+## 2. ERD
+
+```mermaid
+erDiagram
+    users {
+        bigint id PK
+        varchar nim_nip UK "NIM atau NIP"
+        varchar password_hash "bcrypt"
+        varchar name
+        varchar email
+        varchar phone
+        varchar role "user | admin"
+        boolean is_super_admin "akses ubah semua lokasi"
+        bigint lokasi_penugasan_id FK "wajib bila role admin"
+        varchar civitas_type "mahasiswa | dosen | tendik"
+        varchar faculty
+        varchar study_program
+        varchar position "jabatan admin"
+        varchar avatar_url
+        varchar status "aktif | ditangguhkan | diblokir"
+        jsonb notification_prefs
+        int token_version "dinaikkan saat logout/suspend"
+        timestamptz last_login_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    locations {
+        bigint id PK
+        bigint parent_id FK "hierarki kampus ke gedung"
+        varchar name "Perpustakaan Kampus B"
+        varchar kind "kampus | gedung | titik"
+        boolean is_meeting_point
+        boolean is_storage
+        boolean active
+    }
+
+    categories {
+        bigint id PK
+        varchar slug UK
+        varchar name
+        int sort_order
+        boolean active
+        timestamptz updated_at
+    }
+
+    uploads {
+        bigint id PK
+        varchar file_key UK "nama acak + ekstensi"
+        bigint owner_id FK
+        varchar purpose "report | claim_proof | chat | avatar"
+        varchar visibility "public | private"
+        varchar mime
+        int size_bytes
+        timestamptz created_at
+    }
+
+    reports {
+        bigint id PK
+        varchar kode UK "TMU-xxxx"
+        varchar type "lost | found"
+        varchar source "user | admin_titip"
+        bigint reporter_id FK "pemilik laporan"
+        bigint created_by_id FK "akun penginput, admin bila diinput admin"
+        varchar name
+        bigint category_id FK
+        varchar color_code "daftar tetap atau lainnya"
+        varchar color_other "teks bila lainnya"
+        bigint location_id FK "wajib, penentu wilayah admin"
+        varchar location_text "detail bebas"
+        date occurred_date
+        time occurred_time "perkiraan"
+        text description "publik"
+        text ciri_khusus "SENSITIF"
+        varchar nomor_seri "SENSITIF"
+        text additional_info
+        varchar condition "baik | rusak_ringan | rusak_berat"
+        varchar image_url
+        varchar status
+        text admin_notes
+        varchar depositor_name
+        varchar depositor_nim_nip
+        varchar depositor_phone
+        text reject_reason
+        timestamptz verified_at
+        bigint verified_by_id FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    report_status_history {
+        bigint id PK
+        bigint report_id FK
+        varchar from_status
+        varchar to_status
+        bigint changed_by_id FK "null bila sistem"
+        text reason
+        timestamptz created_at
+    }
+
+    inventory_items {
+        bigint id PK
+        varchar kode UK "INV-xxx"
+        bigint report_id FK,UK "1-1 dengan laporan found"
+        bigint location_id FK "tempat simpan, penentu wilayah"
+        varchar room
+        varchar cabinet "lemari atau rak"
+        varchar storage_code
+        varchar condition
+        varchar status
+        timestamptz received_at
+        bigint received_by_id FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    inventory_history {
+        bigint id PK
+        bigint inventory_item_id FK
+        varchar action "diterima | pindah_lokasi | ubah_kondisi | ubah_status | diambil"
+        jsonb before
+        jsonb after
+        bigint changed_by_id FK
+        text note
+        timestamptz created_at
+    }
+
+    matches {
+        bigint id PK
+        bigint lost_report_id FK
+        bigint found_report_id FK
+        smallint score "0-100"
+        jsonb components
+        jsonb matched_attributes
+        jsonb different_attributes
+        varchar band "tinggi | tinjau | rendah"
+        varchar status "baru | ditinjau | diabaikan"
+        boolean notified
+        varchar algorithm_version
+        timestamptz computed_at
+    }
+
+    match_config {
+        smallint id PK "selalu 1"
+        smallint min_score
+        smallint high_score
+        numeric w_semantic
+        numeric w_attribute
+        numeric w_visual
+        numeric w_location
+        numeric w_time
+        int date_window_days
+        bigint updated_by_id FK
+        timestamptz updated_at
+    }
+
+    claims {
+        bigint id PK
+        varchar kode UK "KLM-xxxx"
+        bigint found_report_id FK "barang yang diklaim"
+        bigint lost_report_id FK "laporan hilang pengklaim, opsional"
+        bigint claimant_id FK "calon pemilik"
+        bigint holder_id FK "penemu atau admin pemegang barang"
+        bigint match_id FK "opsional"
+        text proof_text "bukti kepemilikan, SENSITIF"
+        text ciri_answer "jawaban ciri khusus, SENSITIF"
+        jsonb proof_upload_ids "foto opsional, private"
+        varchar status
+        boolean disputed "lebih dari 1 klaim terbuka"
+        bigint reviewed_by_id FK
+        text review_note
+        timestamptz reviewed_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    conversations {
+        bigint id PK
+        bigint claim_id FK,UK "selalu ada, 1-1 dengan klaim disetujui"
+        bigint report_id FK "laporan found"
+        bigint claimant_id FK
+        bigint holder_id FK
+        varchar status "aktif | menunggu_jadwal | terjadwal | selesai | ditutup"
+        timestamptz locked_at
+        timestamptz last_message_at
+        timestamptz created_at
+    }
+
+    conversation_reads {
+        bigint conversation_id PK,FK
+        bigint user_id PK,FK
+        bigint last_read_message_id
+    }
+
+    messages {
+        bigint id PK
+        bigint conversation_id FK
+        bigint sender_id FK "null untuk pesan sistem"
+        varchar kind "text | image | system"
+        text body
+        bigint upload_id FK
+        timestamptz created_at
+    }
+
+    handovers {
+        bigint id PK
+        varchar kode UK "TRX-UNAIR-xxxxx"
+        bigint claim_id FK
+        bigint conversation_id FK
+        bigint report_id FK
+        bigint inventory_item_id FK
+        bigint owner_id FK "pemilik, menunjukkan QR"
+        bigint holder_id FK "penemu atau admin, memindai"
+        bigint proposed_by_id FK
+        timestamptz scheduled_at
+        bigint meeting_location_id FK
+        text note
+        varchar status
+        varchar method "qr | admin_manual"
+        varchar qr_token_hash "sha256, sekali pakai"
+        timestamptz qr_expires_at
+        bigint verified_by_id FK "akun yang memindai"
+        timestamptz completed_at
+        smallint rating "1-5 dari pemilik"
+        text rating_comment
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    notifications {
+        bigint id PK
+        bigint user_id FK
+        varchar type "match | chat | appointment | report | claim | handover | system"
+        varchar title
+        text body
+        jsonb link
+        timestamptz read_at
+        timestamptz created_at
+    }
+
+    saved_items {
+        bigint user_id PK,FK
+        bigint report_id PK,FK
+        timestamptz created_at
+    }
+
+    content_flags {
+        bigint id PK
+        bigint report_id FK
+        bigint reporter_id FK
+        text reason
+        varchar status "baru | ditinjau | ditolak"
+        timestamptz created_at
+    }
+
+    admin_activity_logs {
+        bigint id PK
+        bigint admin_id FK
+        varchar action
+        varchar entity_type
+        varchar entity_ref
+        text description
+        jsonb metadata
+        timestamptz created_at
+    }
+
+    locations |o--o{ locations : "induk"
+    locations ||--o{ users : "lokasi penugasan admin"
+    users ||--o{ reports : "melapor"
+    categories ||--o{ reports : "mengelompokkan"
+    locations ||--o{ reports : "lokasi kejadian"
+    reports ||--o{ report_status_history : "riwayat"
+    reports ||--o| inventory_items : "barang fisik"
+    locations ||--o{ inventory_items : "disimpan di"
+    inventory_items ||--o{ inventory_history : "riwayat"
+    reports ||--o{ matches : "sebagai lost"
+    reports ||--o{ matches : "sebagai found"
+    reports ||--o{ claims : "diklaim"
+    users ||--o{ claims : "mengajukan"
+    matches |o--o{ claims : "dasar klaim"
+    claims ||--o| conversations : "membuka chat saat disetujui"
+    conversations ||--o{ messages : "berisi"
+    conversations ||--o{ conversation_reads : "status baca"
+    claims ||--o{ handovers : "realisasi"
+    conversations |o--o{ handovers : "dijadwalkan di"
+    inventory_items |o--o{ handovers : "pengambilan"
+    users ||--o{ uploads : "mengunggah"
+    users ||--o{ notifications : "menerima"
+    users ||--o{ saved_items : "menyimpan"
+    reports ||--o{ saved_items : "disimpan"
+    reports ||--o{ content_flags : "dilaporkan"
+    users ||--o{ admin_activity_logs : "melakukan"
+```
+
+### Catatan tabel
+
+| Tabel | Catatan penting |
+|---|---|
+| `users` | Tidak ada registrasi publik. `lokasi_penugasan_id` wajib untuk admin (CHECK). `is_super_admin` hanya bermakna bila `role='admin'`. |
+| `locations` | Hierarki `kampus → gedung/fakultas → titik`. Wilayah admin = node `lokasi_penugasan_id` + semua turunannya. Juga sumber dropdown lokasi, titik temu (`is_meeting_point`), dan tempat simpan (`is_storage`). |
+| `categories` | Seed: Elektronik, Dokumen, Aksesori, Botol minum, Tas, Dompet, Kunci, Lainnya (menyatukan variasi FE `Aksesoris`→Aksesori, `Botol`→Botol minum). Dikelola admin; kategori dinonaktifkan, bukan dihapus. |
+| `uploads` | `public` (foto laporan, avatar) disajikan tanpa auth dengan nama acak. `private` (bukti klaim, lampiran chat) butuh Bearer + cek akses. Lihat api-contract §3. |
+| `reports` | `source='admin_titip'` → wajib `type='found'` dan punya `inventory_items`. Laporan yang diinput admin atas nama pengguna: `source='user'`, `reporter_id` = pengguna, `created_by_id` = admin. `location_id` wajib (penentu wilayah admin). Warna: `color_code` ∈ daftar §4.7; `color_other` wajib bila `lainnya`. |
+| `inventory_items` | Wilayah ditentukan `location_id` tempat simpan. `storage` di FE (`"Kampus B • Rak B-12"`) dibentuk dari nama lokasi + rak/kode. |
+| `matches` | Unik per (`lost_report_id`, `found_report_id`). Komponen yang belum tersedia (mis. `visual`) bernilai `null` dan bobotnya dinormalisasi ulang. |
+| `claims` | Hanya untuk laporan **found**. Satu klaim terbuka per pengklaim per laporan (partial unique index). `holder_id` = `reporter_id` laporan, atau admin wilayah untuk `admin_titip`. |
+| `conversations` | Dibuat **otomatis** saat klaim `disetujui`; 1-1 dengan klaim. Tidak ada endpoint pembuatan percakapan oleh pengguna. |
+| `handovers` | Pemilik (`owner_id`) menampilkan QR; penemu/admin (`holder_id` atau admin wilayah) memindai. Token ≥128 bit sekali pakai; DB hanya menyimpan hash. `method='admin_manual'` = cadangan pencatatan manual di kantor L&F. |
+
+---
+
+## 3. Pemetaan layar Flutter → endpoint
+
+Route dari `lib/main.dart` + target `state.go(...)` di `lib/screens/*.dart`. Prefix `/api` dihilangkan.
+Route bertanda 🆕 belum ada di FE dan perlu ditambahkan pada fase integrasi (lihat §7).
+
+### 3.1 Publik
+
+| Route | Widget | Data tampil / input | Endpoint |
+|---|---|---|---|
+| `splash` | `SplashScreen` | Cek sesi tersimpan | `GET /auth/me` (bila ada token) |
+| `login` | `LoginScreen` | NIM/NIP, kata sandi, ingat saya, toggle portal | `POST /auth/login` |
+
+### 3.2 User
+
+| Route | Widget | Data tampil / input | Endpoint |
+|---|---|---|---|
+| `home` | `UserHome` | Sapaan, badge notifikasi, rekomendasi, baru dilaporkan, kategori | `GET /me`, `GET /notifications/unread-count`, `GET /reports/recommendations`, `GET /reports?sort=recent`, `GET /meta` |
+| `search`, `search:<q>` | `SearchPage` | Query, filter jenis/kategori/warna/lokasi/tanggal, sort, hasil + skor | `GET /reports?...`, `GET /meta`. Pencarian terbaru disimpan lokal di perangkat. |
+| `my-reports` | `MyReports` | Statistik, tab Semua/Hilang/Ditemukan, edit, batalkan | `GET /me/reports`, `GET /me/summary`, `POST /reports/{kode}/cancel` |
+| `my-lost`, `my-found` | `GenericUserPage` | Laporan sendiri per jenis | `GET /me/reports?type=` |
+| `report` | `ReportChoice` | Pilih jenis | — |
+| `report-lost`, `report-found` | `ReportForm` | Foto, nama, kategori, warna, kondisi, lokasi, tanggal, waktu, deskripsi, ciri khusus | `POST /uploads`, `POST /ai/autofill`, `POST /reports`, `PATCH /reports/{kode}` |
+| `report-success` | `_ReportSuccess` | Status awal | (respons `POST /reports`) |
+| `item:<id>` | `ItemDetail` | Detail publik (tanpa ciri khusus), skor, simpan, laporkan. Tombol **"Ajukan Verifikasi Kepemilikan"** (found) menggantikan "Hubungi pelapor"; pada laporan lost milik orang lain: **"Saya menemukan barang ini"** → `report-found` terisi awal | `GET /reports/{kode}`, `PUT/DELETE /me/saved/{kode}` |
+| 🆕 `claim:<kode>` | form klaim | Pilih laporan hilang sendiri (opsional), bukti kepemilikan, jawaban ciri khusus, foto opsional | `GET /me/reports?type=lost`, `POST /uploads` (`purpose=claim_proof`), `POST /reports/{kode}/claims` |
+| 🆕 `claims` / `claim-detail:<kode>` | daftar & detail klaim | Status klaim saya (sebagai pengklaim / penemu) | `GET /me/claims`, `GET /claims/{kode}`, `POST /claims/{kode}/cancel` |
+| 🆕 `claim-review:<kode>` | tinjau klaim (penemu) | Bandingkan jawaban pengklaim dengan ciri khusus laporan; setujui/tolak | `GET /claims/{kode}`, `POST /claims/{kode}/approve`, `POST /claims/{kode}/reject` |
+| `report-suspicious` | `_ReportSuspicious` | Alasan | `POST /reports/{kode}/flags` |
+| `saved` | `GenericUserPage` | Barang disimpan | `GET /me/saved` |
+| `transactions` | `GenericUserPage` | Riwayat verifikasi & serah terima | `GET /me/claims`, `GET /me/handovers` |
+| `handovers` | `GenericUserPage` | Barang yang berhasil dikembalikan | `GET /me/handovers?status=selesai` |
+| `chat` | `ChatList` | Percakapan transaksi (hanya dari klaim disetujui) | `GET /conversations` |
+| `chat-room:<id>` | `ChatRoom` | Konteks barang, status, pesan, lampiran, banner terkunci | `GET /conversations/{id}`, `GET/POST /conversations/{id}/messages`, `POST /conversations/{id}/read`, `POST /uploads` (`purpose=chat`) |
+| `chat-empty` | `_SimplePage` | Empty state; tombol "Mulai chat" diganti ajakan ke pencarian/klaim | `GET /conversations` |
+| `appointment` | `AppointmentFlow` | Tanggal, waktu, titik temu, catatan | `GET /meta`, `POST /conversations/{id}/handovers` |
+| `appointment-confirm` | `AppointmentConfirm` | Usulan "Menunggu Konfirmasi" | `GET /handovers/{kode}`, `POST /handovers/{kode}/accept`/`reject` |
+| `qr-code` | `QRPage` | **Pemilik** menampilkan QR: kode TRX, barang, berlaku hingga | `GET /handovers/{kode}/qr` |
+| `qr-scanner` | `ScannerScreen` | **Penemu** memindai QR pemilik | `POST /handovers/scan` |
+| `qr-error` | `_QrError` | QR tidak valid/kedaluwarsa/terpakai | (422 dari `POST /handovers/scan`) |
+| `handover-complete` | `HandoverComplete` | Referensi TRX, rating (pemilik) | `GET /handovers/{kode}`, `POST /handovers/{kode}/rating` |
+| `notifications` | `NotificationsScreen` | Filter, tandai dibaca | `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all` |
+| `profile` | `ProfileScreen` | Identitas, statistik | `GET /me`, `GET /me/summary` |
+| `edit-profile` | `GenericUserPage` | Email, telepon, avatar (nama hanya-baca ⚠️) | `PATCH /me` |
+| `settings` | `GenericUserPage` | Preferensi notifikasi | `PATCH /me/settings` |
+| `help`, `help-detail`, `privacy`, `about` | `GenericUserPage` | Statis | — |
+| `session-expired` | `_SessionExpired` | — | Dipicu respons **401** |
+| `logout` | `_LogoutPage` | Konfirmasi | `POST /auth/logout` |
+
+### 3.3 Admin
+
+| Route | Widget | Data tampil / input | Endpoint |
+|---|---|---|---|
+| `admin-dashboard` | `AdminDashboard` | Ringkasan wilayah tugas, klaim menunggu (termasuk sengketa), deposit baru | `GET /admin/dashboard` |
+| `admin-tools` | `AdminTools` | Jumlah per tool, ambang matching | `GET /admin/dashboard` (`tools`) |
+| `admin-reports`, `admin-lost`, `admin-found` | `AdminReports` | Semua laporan (lihat lintas lokasi), filter, label sumber | `GET /admin/reports` |
+| `admin-create-report` | `AdminCreateReport` | Jenis, sumber, foto, data barang, ciri khusus (terpisah), catatan, penyimpanan, kondisi | `POST /uploads`, `POST /admin/reports` |
+| `admin-report:<id>` | `AdminReportDetail` | Detail lengkap; tombol aksi hanya bila `canManage` | `GET /admin/reports/{kode}`, `POST .../verify`, `POST .../reject`, `GET /reports/{kode}/history`, `GET /reports/{kode}/matches`, `GET /admin/claims?reportId=` |
+| `admin-edit-report:<id>` | `AdminEditReport` | Nama, status, lokasi, deskripsi, catatan | `PATCH /admin/reports/{kode}` |
+| `admin-inventory`, `admin-incoming` | `AdminInventory` | Inventaris, barang masuk | `GET /admin/inventory` |
+| `admin-item:<id>` | `AdminItemDetail` | Status, kondisi, lokasi simpan | `GET/PATCH /admin/inventory/{kode}`, `GET .../history` |
+| `admin-register` | `AdminForm` | Registrasi barang fisik | `POST /admin/reports` (`source=admin_titip`); laporan found pengguna yang dibawa ke kantor: `POST /admin/inventory` |
+| `admin-retrieval` | `AdminForm(retrieval)` | Utama: pindai QR pemilik. Cadangan: kode transaksi, NIM/NIP pengambil, verifikasi identitas | `POST /handovers/scan`; cadangan `POST /admin/inventory/{kode}/retrieval` |
+| 🆕 `admin-claims` / `admin-claim:<kode>` | antrian klaim | Klaim barang titipan & sengketa di wilayahnya | `GET /admin/claims`, `GET /claims/{kode}`, `POST /claims/{kode}/approve`/`reject` |
+| 🆕 `admin-categories` | kelola kategori | Tambah/ubah/nonaktifkan | `GET/POST /admin/categories`, `PATCH /admin/categories/{id}` |
+| `admin-users` | `AdminUsers` | Cari, status akun | `GET /admin/users` |
+| `admin-user:<id>` | `AdminUserDetail` | Detail, tangguhkan/aktifkan | `GET /admin/users/{id}`, `POST /admin/users/{id}/status` |
+| `admin-analytics`, `admin-statistics` | `AdminAnalytics` | Periode, indikator, ekspor | `GET /admin/analytics`, `GET /admin/analytics/export` |
+| `admin-matching` | `MatchingConfig` | Ambang minimum | `GET/PUT /admin/match-config` |
+| (dashboard: matching perlu ditinjau) | — | Match per band | `GET /admin/matches`, `PATCH /admin/matches/{id}` |
+| `admin-profile`, `admin-more` | `AdminMore` | Nama, NIP, jabatan, lokasi penugasan | `GET /me`, `PATCH /me` |
+| `admin-logs` | `AdminMore` | Log aktivitas | `GET /admin/activity-logs` |
+| `admin-settings` | `AdminMore` | Preferensi notifikasi | `PATCH /me/settings` |
+| `admin-logout` | `_LogoutPage` | Konfirmasi | `POST /auth/logout` |
+
+---
+
+## 4. Daftar status
+
+**Label (API)** = `statusLabel`, mengikuti README §5.3 / §5.5 / §6.2. **Nilai FE saat ini** = string di
+`seed.dart`/layar yang harus diganti saat integrasi.
+
+### 4.1 Laporan (`reports.status`)
+
+| Kode | Label (API) | Nilai FE saat ini | Kapan |
+|---|---|---|---|
+| `menunggu_verifikasi` | Menunggu Verifikasi | `Menunggu verifikasi` | Laporan pengguna baru ⚠️(7) |
+| `aktif` | Aktif | `Aktif`, `Terverifikasi` (lost) | Laporan **hilang** terverifikasi |
+| `menunggu_klaim` | Menunggu Klaim | `Terverifikasi` (found) | Laporan **temuan** pengguna terverifikasi |
+| `tersimpan_lnf` | Tersimpan di Lost & Found | `Tersimpan di Lost & Found` | Laporan `admin_titip` (README §6.2 langkah 8) |
+| `potensi_cocok` | Menemukan Potensi Kecocokan | `Matched` | Ada match ≥ `min_score`, belum ada klaim terbuka |
+| `proses_verifikasi` | Dalam Proses Verifikasi | `In Progress` | Ada klaim `menunggu_verifikasi` |
+| `menunggu_pertemuan` | Menunggu Pertemuan | — | Klaim disetujui, jadwal belum disepakati |
+| `terjadwal` | Terjadwal | — | Serah terima `terjadwal` |
+| `selesai` | Selesai | `Resolved` | Serah terima tervalidasi |
+| `ditolak` | Ditolak | `Ditolak`, `Rejected` | Admin menolak (wajib alasan) |
+| `dibatalkan` | Dibatalkan | `Cancelled` | Pelapor membatalkan |
+
+Aturan:
+- `potensi_cocok` … `terjadwal` adalah **status turunan**, dihitung ulang oleh
+  `recomputeReportStatus(reportId)` setiap ada perubahan match/klaim/serah terima.
+- Laporan **lost** pengklaim (bila ditautkan di klaim) mengikuti status laporan found-nya mulai
+  `proses_verifikasi` dan ikut `selesai` saat serah terima selesai.
+- `selesai`, `ditolak`, `dibatalkan` final; hanya admin wilayah yang bisa membuka kembali (wajib alasan).
+- Pelapor boleh mengedit di `menunggu_verifikasi`, `aktif`, `menunggu_klaim`, `potensi_cocok`;
+  membatalkan sebelum `menunggu_pertemuan`.
+- `menunggu_verifikasi` / `ditolak` / `dibatalkan` tidak muncul di pencarian publik.
+- `Siap diambil` di dropdown `AdminEditReport` adalah status inventory; dikeluarkan dari daftar laporan.
+
+### 4.2 Klaim (`claims.status`)
+
+| Kode | Label (API) | Kapan |
+|---|---|---|
+| `menunggu_verifikasi` | Menunggu Verifikasi | Klaim diajukan |
+| `disetujui` | Disetujui | Verifikator menerima bukti → percakapan transaksi dibuat |
+| `ditolak` | Ditolak | Bukti tidak cocok (wajib catatan), atau otomatis saat barang diserahkan ke pengklaim lain |
+| `dibatalkan` | Dibatalkan | Pengklaim membatalkan, atau laporan dibatalkan/ditolak |
+| `selesai` | Selesai | Serah terima klaim ini selesai |
+
+**Verifikator:**
+
+| Kondisi | Yang memverifikasi |
+|---|---|
+| Laporan `source='user'`, hanya 1 klaim terbuka | Penemu (`holder_id`) |
+| Laporan `source='admin_titip'` | Admin wilayah lokasi simpan (atau super admin) |
+| Sengketa: >1 klaim `menunggu_verifikasi` pada laporan yang sama | Admin wilayah lokasi laporan; semua klaim terbuka ditandai `disputed=true` dan penemu kehilangan hak setuju/tolak (tetap bisa melihat) |
+
+**Aturan antarklaim:** paling banyak **satu** klaim `disetujui` per laporan. Selama ada klaim
+disetujui, klaim baru ditolak dengan 409 dan klaim terbuka lain ditahan. Saat serah terima selesai,
+klaim terbuka lain → `ditolak` otomatis ("Barang telah diserahkan kepada pemilik terverifikasi").
+Bila klaim yang disetujui dibatalkan, klaim tertahan kembali ke antrian verifikator.
+
+### 4.3 Serah terima (`handovers.status`)
+
+| Kode | Label (API) | Nilai FE saat ini | Kapan |
+|---|---|---|---|
+| `menunggu_konfirmasi` | Menunggu Konfirmasi | `MENUNGGU KONFIRMASI` | Jadwal diusulkan |
+| `terjadwal` | Terjadwal | `JADWAL DISETUJUI` | Pihak lain menyetujui; pemilik bisa membuka QR |
+| `selesai` | Selesai | `VERIFIKASI BERHASIL` | QR pemilik dipindai penemu/admin, atau dicatat manual oleh admin |
+| `dibatalkan` | Dibatalkan | — | Ditolak/dibatalkan/diganti usulan baru |
+| `kedaluwarsa` | Kedaluwarsa | `QR … kedaluwarsa` | Lewat batas waktu tanpa pindai |
+
+### 4.4 Inventory (`inventory_items.status`) — README §6.2.B
+
+| Kode | Label (API) | Nilai FE saat ini | Kapan |
+|---|---|---|---|
+| `tersimpan` | Tersimpan | `Tersimpan` | Barang diterima kantor L&F |
+| `menunggu_pengambilan` | Menunggu Pengambilan | `Siap diambil` | Klaim disetujui, belum dijadwalkan |
+| `dijadwalkan_diambil` | Dijadwalkan untuk Diambil | — | Serah terima `terjadwal` |
+| `sudah_diambil` | Sudah Diambil | `Sudah diserahkan` | Otomatis saat serah terima selesai ⚠️(8) |
+| `selesai` | Selesai | `Selesai` | Admin menutup arsip ⚠️(8) |
+| `tidak_aktif` | Tidak Aktif | — | Dikeluarkan (dimusnahkan/didonasikan) setelah masa simpan, wajib alasan ⚠️(8) |
+
+### 4.5 Percakapan (`conversations.status`) — README §5.5
+
+| Kode | Label (API) | Nilai FE saat ini | Kapan |
+|---|---|---|---|
+| `aktif` | Aktif | `Aktif` | Dibuat saat klaim disetujui |
+| `menunggu_jadwal` | Menunggu Jadwal | `Menunggu Jadwal` | Ada serah terima `menunggu_konfirmasi` |
+| `terjadwal` | Terjadwal | `Terjadwal` | Serah terima `terjadwal` |
+| `selesai` | Selesai | `Selesai` | Serah terima percakapan ini selesai → `locked_at` diisi |
+| `ditutup` | Ditutup | — | Tambahan: klaim dibatalkan setelah disetujui → read-only tanpa transaksi selesai |
+
+### 4.6 Status lain
+
+| Entitas | Kode → Label |
+|---|---|
+| Akun | `aktif` → Aktif · `ditangguhkan` → Ditangguhkan (FE `Suspended`) · `diblokir` → Diblokir |
+| Match | `baru` → Baru · `ditinjau` → Ditinjau · `diabaikan` → Diabaikan |
+| Band match | `tinggi` → Potensi kecocokan tinggi · `tinjau` → Perlu ditinjau · `rendah` → Kecocokan rendah |
+| Kondisi | `baik` → Baik · `rusak_ringan` → Rusak ringan · `rusak_berat` → Rusak berat |
+| Sumber | `user` → Dilaporkan Pengguna · `admin_titip` → Dititipkan Langsung ke Admin |
+
+### 4.7 Warna (daftar tetap)
+
+`hitam` Hitam · `putih` Putih · `abu_abu` Abu-abu · `silver` Silver · `biru` Biru · `navy` Navy ·
+`merah` Merah · `hijau` Hijau · `kuning` Kuning · `cokelat` Cokelat · `pink` Pink · `ungu` Ungu ·
+`oranye` Oranye · `lainnya` Lainnya (wajib `colorOther`).
+
+---
+
+## 5. Alur kunci
+
+### 5.1 Laporan pengguna
+`POST /reports` → `menunggu_verifikasi` → admin wilayah `verify` → `aktif` (lost) / `menunggu_klaim`
+(found) → job matching → match ≥ `min_score`: `potensi_cocok` + notifikasi `match` ke kedua pelapor.
+
+### 5.2 Barang titipan admin (README §6.2)
+`POST /admin/reports {type:'found', source:'admin_titip', storage:{…}}` → satu transaksi DB:
+`reports` (`tersimpan_lnf`, langsung terverifikasi) + `inventory_items` (`tersimpan`) +
+`inventory_history(diterima)` + `report_status_history` + `admin_activity_logs`.
+Lokasi simpan harus di wilayah admin (kecuali super admin).
+
+### 5.3 Klaim → chat → serah terima → kunci
+1. Di `item:<kode>` (found), pengguna menekan **Ajukan Verifikasi Kepemilikan** →
+   `POST /reports/{kode}/claims {proofText, ciriAnswer, proofUploadIds?, lostReportId?}`.
+   Laporan → `proses_verifikasi`; notifikasi `claim` ke verifikator. Bila kini ada >1 klaim terbuka →
+   semua `disputed=true`, verifikator berpindah ke admin.
+2. Verifikator membandingkan `ciriAnswer` dengan `reports.ciri_khusus` (hanya verifikator yang melihat
+   keduanya) → `approve` atau `reject`.
+3. `approve` → klaim `disetujui`; sistem membuat `conversations` (pengklaim ↔ holder; untuk
+   `admin_titip` holder = admin yang menyetujui) + pesan sistem pembuka; laporan `menunggu_pertemuan`;
+   inventory `menunggu_pengambilan`.
+4. Salah satu pihak "Ajukan serah terima" → `POST /conversations/{id}/handovers` →
+   `menunggu_konfirmasi`; percakapan `menunggu_jadwal`.
+5. Pihak lain `accept` → `terjadwal` (laporan, percakapan; inventory `dijadwalkan_diambil`).
+6. Saat bertemu, **pemilik** membuka `GET /handovers/{kode}/qr`; **penemu atau admin wilayah**
+   memindai → `POST /handovers/scan`.
+7. Validasi: hash token cocok, belum dipakai, belum kedaluwarsa, pemindai = `holder_id` atau admin
+   wilayah. Sukses → serah terima `selesai`, klaim `selesai`, laporan found (+ lost tertaut) `selesai`,
+   inventory `sudah_diambil`, **hanya percakapan ini** `selesai` + `locked_at` + pesan sistem; klaim
+   terbuka lain → `ditolak` otomatis + notifikasi.
+
+### 5.4 Pengambilan di kantor (barang `admin_titip`)
+Jalur utama sama dengan §5.3 (pemilik menunjukkan QR, admin memindai di layar `admin-retrieval`).
+Cadangan bila pemilik tidak bisa membuka QR: `POST /admin/inventory/{kode}/retrieval` dengan klaim
+`disetujui`, verifikasi identitas & kepemilikan, catatan wajib → `handovers(method='admin_manual')`.
+
+### 5.5 Otorisasi wilayah admin
+`canManage(admin, entity)` = `admin.is_super_admin` **atau** lokasi entitas ada di subtree
+`admin.lokasi_penugasan_id`, dengan lokasi entitas:
+laporan → `reports.location_id`; laporan `admin_titip`/inventory → `inventory_items.location_id`;
+klaim → lokasi laporan found-nya. Endpoint baca admin tidak dibatasi; endpoint ubah → 403
+`"Di luar lokasi penugasan Anda."`. API mengirim flag `canManage` agar FE menyembunyikan tombol aksi.
+Kategori, konfigurasi matching, dan status akun pengguna bersifat global ⚠️ (siapa pun admin boleh,
+atau hanya super admin? default: konfigurasi matching & kategori = super admin; status akun = semua admin).
+
+---
+
+## 6. Keputusan
+
+### 6.1 Sudah diputuskan (putaran 1)
+
+| # | Keputusan |
+|---|---|
+| 1 | README §8 tidak ada versi lengkap; alur klaim §5.3 dipakai, selaras use case "Ajukan Klaim Verifikasi" (bukti + jawaban ciri khusus + foto opsional). |
+| 2 | Klaim punya layar sendiri; "Hubungi pelapor" → "Ajukan Verifikasi Kepemilikan"; chat dibuka setelah klaim disetujui; verifikator = penemu, admin untuk `admin_titip` & sengketa. |
+| 3 | `source` = `user` \| `admin_titip` + `created_by_id`. Mapping FE: `deposit` → `admin_titip`, `admin` → `user` + `created_by_id` admin. |
+| 4 | `Terverifikasi` → `aktif` (lost) / `menunggu_klaim` (found); tambah `tersimpan_lnf`. |
+| 5 | Pemilik menunjukkan QR, penemu/admin memindai; token sekali pakai, disimpan hash. |
+| 6 | `users.lokasi_penugasan_id` + `is_super_admin`; lihat semua, ubah hanya di wilayah. |
+| 10 | Kategori dari tabel (dikelola admin); warna daftar tetap + `lainnya`. |
+| 11 | Berkas di `backend/storage/uploads`, disajikan `GET /uploads/[file]`, di balik `StorageDriver`. |
+| 12 | `token_version` cukup. |
+
+### 6.2 Masih terbuka (memakai default) ⚠️
+
+| # | Pertanyaan | Default yang dipakai |
+|---|---|---|
+| 7 | Laporan pengguna wajib diverifikasi admin sebelum publik? | **Ya** — `menunggu_verifikasi` sampai admin wilayah lokasi laporan memverifikasi. |
+| 8 | Beda `sudah_diambil` vs `selesai`; masa simpan `tidak_aktif` | `sudah_diambil` otomatis saat serah terima selesai; `selesai` saat admin menutup arsip; `tidak_aktif` manual dengan alasan; daftar inventory menandai `overdue` bila > 90 hari `tersimpan`. |
+| 9 | Privasi nama pelapor & edit nama | Detail publik: nama depan + inisial ("Dimas A.") + fakultas; nama lengkap tampil di percakapan setelah klaim disetujui. Nama, NIM/NIP, fakultas, prodi hanya-baca bagi pengguna; yang bisa diubah: email, telepon, avatar. |
+| — | Kewenangan kategori & konfigurasi matching | Super admin saja; status akun pengguna boleh semua admin (§5.5). |
+| — | Konsekuensi klaim hanya untuk laporan found | Penemu yang melihat laporan lost orang lain diarahkan membuat laporan found (prefill) — matching yang menghubungkan, lalu pemilik mengajukan klaim. |
+
+### 6.3 Catatan
+
+- `docs/prompts-backend.md` disebut sudah ditambahkan, tetapi **belum ada di working tree maupun
+  riwayat git** saat dokumen ini diperbarui. Tabel status §4 belum dicocokkan dengannya.
+
+---
+
+## 7. TODO integrasi FE (untuk Prompt 6)
+
+Perubahan UI Flutter hanya dikerjakan pada fase integrasi.
+
+1. **`AdminCreateReport`** (`lib/screens/admin_screens.dart` ±baris 877): hentikan penggabungan
+   `Ciri khusus: …` ke `description`; kirim sebagai `ciriKhusus` terpisah. Kirim `source`
+   `admin_titip`/`user` (bukan `deposit`/`admin`), `categoryId`, `colorCode`, `locationId`, `storage{…}`.
+2. **`ReportForm`** (`lib/screens/user_screens.dart` `_submit`): field ciri khusus saat ini dibuang —
+   kirim sebagai `ciriKhusus`. Warna jadi dropdown daftar tetap + "Lainnya". Foto wajib untuk found.
+3. **`Report` model**: baca `statusLabel` untuk tampilan; tambah `ciriKhusus?`, `canManage`, `myClaim`.
+   Ganti perbandingan string status lama (`'Resolved'`, `'Matched'`, `'Cancelled'`, `'Siap diambil'`, …)
+   dengan kode status.
+4. **`ItemDetail`**: ganti "Hubungi pelapor" → "Ajukan Verifikasi Kepemilikan" (found) /
+   "Saya menemukan barang ini" (lost). Tampilkan status klaim saya bila sudah ada.
+5. **Layar baru**: form klaim, daftar/detail klaim, tinjau klaim (penemu), antrian klaim admin,
+   kelola kategori admin.
+6. **Chat**: hapus jalur pembuatan chat dari detail barang & `chat-empty`; percakapan hanya dari klaim
+   disetujui. Tangani 409 (terkunci) dan status `ditutup`.
+7. **QR**: `QRPage` ditampilkan ke pemilik — ubah teks "Pihak penerima memindai QR" menjadi
+   "Tunjukkan QR ini kepada penemu/petugas"; `ScannerScreen` untuk penemu/admin. `admin-retrieval`:
+   tambahkan pemindai QR, form manual jadi cadangan.
+8. **Admin**: sembunyikan tombol aksi bila `canManage=false`; tampilkan lokasi penugasan dari `GET /me`.
+9. **Auth**: simpan token (remember me), kirim Bearer, arahkan ke `session-expired` saat 401.
+10. **Gambar**: `image` berupa URL dari `GET /uploads/...`; gambar private (bukti klaim, lampiran chat)
+    dimuat dengan header `Authorization`.

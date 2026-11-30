@@ -1,0 +1,807 @@
+# TemuUNAIR — Kontrak API
+
+> Status: **draf v1** (belum diimplementasikan). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
+> Field objek respons disamakan dengan `lib/app/models.dart` (camelCase) agar `fromJson` di Flutter
+> memetakan 1:1; field tambahan diberi tanda **(+)**. Bagian ⚠️ memakai default yang belum final.
+
+## 0. Konvensi
+
+| Hal | Aturan |
+|---|---|
+| Base URL | API: `http://localhost:3000/api`. Berkas: `http://localhost:3000/uploads/{fileKey}` (di luar `/api`). |
+| Auth | `Authorization: Bearer <JWT>`. Payload: `{ sub, role, sa, tv }` (`sa` = `is_super_admin`, `tv` = `token_version`). Role & wilayah selalu dicek ulang dari DB pada mutasi. |
+| Sukses | `{ "data": ... }` |
+| List | `{ "data": { "items": [...], "page": 1, "limit": 20, "total": 57 } }` — `page` (default 1), `limit` (default 20, maks 100) |
+| Error | `{ "error": "pesan Indonesia", "details"?: ... }` — 422 berisi `details.issues` dari Zod |
+| HTTP | 200 · 201 · 204 · 400 body rusak · 401 belum/expired login · 403 role, kepemilikan, atau **wilayah** (`"Di luar lokasi penugasan Anda."`) · 404 · 409 konflik state · 422 validasi |
+| ID | Path memakai `TMU-xxxx`, `INV-xxx`, `KLM-xxxx`, `TRX-UNAIR-xxxxx`. Percakapan/pesan/notifikasi/user/match/kategori: integer (percakapan dikirim sebagai string karena `Conversation.id: String`). |
+| Status | Objek berstatus mengirim `status` (kode) + `statusLabel`. |
+| Waktu | ISO 8601 UTC di field `...At`; field tampilan (`date`, `time`, `...Label`) diformat WIB. |
+| CORS | `CORS_ORIGINS` (pisah koma), termasuk untuk `/uploads/*`. |
+
+Kolom **Auth**: `—` publik · `user` = login role apa pun · `admin` = role admin · `admin*` = admin
+dengan `canManage` atas entitas (wilayah atau super admin) · `super` = super admin.
+
+---
+
+## 1. Objek bersama
+
+### 1.1 `Report` (kartu & daftar) — cocok `class Report`
+
+```json
+{
+  "id": "TMU-2481",
+  "type": "found",
+  "name": "AirPods Pro Gen 2",
+  "category": "Elektronik",
+  "color": "Putih",
+  "location": "Perpustakaan Kampus B",
+  "date": "12 Okt 2025, 09.40",
+  "description": "Ditemukan di meja area baca lantai 2. Casing dan earbuds dalam kondisi baik.",
+  "status": "menunggu_klaim",
+  "statusLabel": "Menunggu Klaim",
+  "score": 95,
+  "image": "http://localhost:3000/uploads/7f3c9a1e.jpg",
+  "owner": "Dimas A.",
+  "source": "user",
+  "inventoryId": null,
+  "adminNotes": null,
+
+  "categoryId": 1,
+  "colorCode": "putih",
+  "locationId": 3,
+  "occurredDate": "2025-10-12",
+  "occurredTime": "09:40",
+  "createdAt": "2025-10-12T02:45:11Z",
+  "isMine": false,
+  "isSaved": true
+}
+```
+
+| Field | Keterangan |
+|---|---|
+| `color` | Label warna; bila `colorCode = "lainnya"` berisi teks `colorOther`. |
+| `date` | `d MMM yyyy, HH.mm` WIB (tanpa jam bila `occurredTime` null). |
+| `score` | Skor match tertinggi yang relevan bagi penonton; `null` bila tidak ada ≥ `min_score`. |
+| `owner` | Nama tampilan pelapor: nama depan + inisial ⚠️(9). `admin_titip` → `"Admin L&F"`. Admin melihat nama lengkap. |
+| `source` | `user` \| `admin_titip`. |
+| `adminNotes` | Hanya terisi untuk admin. |
+
+### 1.2 `ReportDetail` = `Report` +
+
+```json
+{
+  "locationText": "Meja area baca lantai 2",
+  "additionalInfo": null,
+  "condition": "baik",
+  "conditionLabel": "Baik",
+  "reporter": { "name": "Dimas A.", "initials": "DA", "affiliation": "Fakultas Vokasi", "verified": true },
+  "canEdit": false,
+  "canCancel": false,
+  "canClaim": true,
+  "myClaim": null,
+  "openClaimsCount": 0
+}
+```
+
+- `ciriKhusus` & `nomorSeri`: key **hanya ada** bila penonton = pelapor atau admin. Untuk lainnya key dihilangkan.
+- `canClaim`: `true` bila laporan found, publik, bukan milik penonton, belum ada klaim `disetujui`,
+  dan penonton belum punya klaim terbuka.
+- `myClaim`: `{ "id": "KLM-0007", "status": "menunggu_verifikasi", "statusLabel": "Menunggu Verifikasi", "conversationId": null }` bila ada.
+- `openClaimsCount`: hanya untuk pelapor & admin.
+- Versi admin menambah: `canManage`, `reporter.id`, `reporter.nimNip`, `reporter.name` (lengkap),
+  `createdBy { id, name }`, `depositor { name, nimNip, phone }`, `rejectReason`, `verifiedAt`, `verifiedBy`.
+
+### 1.3 `InventoryItem` — cocok `class InventoryItem`
+
+```json
+{
+  "id": "INV-091",
+  "reportId": "TMU-2481",
+  "name": "AirPods Pro Gen 2",
+  "image": "http://localhost:3000/uploads/7f3c9a1e.jpg",
+  "storage": "Kantor L&F Kampus B • Rak B-12",
+  "condition": "Baik",
+  "status": "menunggu_pengambilan",
+  "statusLabel": "Menunggu Pengambilan",
+
+  "conditionCode": "baik",
+  "category": "Elektronik",
+  "storageDetail": { "locationId": 7, "location": "Kantor L&F Kampus B", "room": "R. 104", "cabinet": "Rak B", "storageCode": "B-12" },
+  "receivedAt": "2025-10-12T03:00:00Z",
+  "receivedBy": "Admin Putri",
+  "depositor": { "name": "Satpam Perpus", "nimNip": null, "phone": null },
+  "source": "admin_titip",
+  "overdue": false,
+  "canManage": true
+}
+```
+
+`condition` = label (FE menampilkannya langsung); kode di `conditionCode`. `overdue` ⚠️(8): `tersimpan` > 90 hari.
+
+### 1.4 `Conversation` — cocok `class Conversation`
+
+Selalu dari sudut pandang penonton (field nama = lawan bicara).
+
+```json
+{
+  "id": "12",
+  "name": "Dimas Arya Pratama",
+  "initials": "DA",
+  "affiliation": "Fakultas Vokasi",
+  "itemId": "TMU-2481",
+  "itemName": "AirPods Pro Gen 2",
+  "itemImage": "http://localhost:3000/uploads/7f3c9a1e.jpg",
+  "reportStatus": "Menunggu Pertemuan",
+  "transactionStatus": "Menunggu Jadwal",
+  "preview": "Kita bisa atur serah terima di Pos Satpam.",
+  "time": "10.28",
+  "unread": 2,
+
+  "reportStatusCode": "menunggu_pertemuan",
+  "transactionStatusCode": "menunggu_jadwal",
+  "claimId": "KLM-0007",
+  "myRole": "owner",
+  "avatarUrl": null,
+  "locked": false,
+  "lockedAt": null,
+  "lastMessageAt": "2025-10-12T03:28:00Z",
+  "activeHandoverId": "TRX-UNAIR-90241"
+}
+```
+
+- `reportStatus` & `transactionStatus` = **label** (FE `ChatList` membandingkan label); kode di `...Code`.
+- `name` = nama lengkap (boleh, karena klaim sudah disetujui ⚠️(9)).
+- `myRole`: `owner` (pengklaim) \| `holder` (penemu/admin).
+- `time`: `HH.mm` hari ini, `Kemarin`, nama hari singkat (≤ 7 hari), selain itu `dd MMM`.
+- `avatarUrl` = foto profil pengguna, **tidak pernah** foto barang. Urutan list: `lastMessageAt` desc.
+
+### 1.5 `Message` — cocok `class Message`
+
+```json
+{ "id": 3, "mine": false, "text": "Kita bisa atur serah terima di Pos Satpam Kampus B.", "time": "10.28",
+  "kind": "text", "attachmentUrl": null, "createdAt": "2025-10-12T03:28:00Z" }
+```
+`kind`: `text` | `image` | `system` (pesan sistem selalu `mine: false`).
+
+### 1.6 `AppNotification` — cocok `class AppNotification`
+
+```json
+{ "id": 1, "type": "match", "title": "Kecocokan baru 95%", "text": "AirPods Pro Gen 2 cocok dengan laporanmu.", "unread": true,
+  "createdAt": "2025-10-12T02:50:00Z", "link": { "route": "item", "refId": "TMU-2481" } }
+```
+`type`: `match` | `chat` | `appointment` | `report` | `claim` | `handover` | `system`.
+`link.route` = nama route FE (`item`, `claim-detail`, `claim-review`, `chat-room`, `appointment`, `qr-code`, `admin-claim`, …).
+
+### 1.7 `Match`
+
+```json
+{
+  "id": 41, "score": 92, "band": "tinggi", "bandLabel": "Potensi kecocokan tinggi",
+  "status": "baru", "statusLabel": "Baru",
+  "components": { "semantic": 0.94, "attribute": 0.9, "visual": null, "location": 1.0, "time": 0.8 },
+  "matchedAttributes": ["kategori", "warna", "lokasi"],
+  "differentAttributes": ["waktu"],
+  "lost": { "...": "Report" }, "found": { "...": "Report" },
+  "computedAt": "2025-10-12T02:50:00Z",
+  "disclaimer": "Skor kecocokan adalah rekomendasi sistem, bukan bukti kepemilikan."
+}
+```
+Ciri khusus tidak pernah termasuk dalam atribut yang dibandingkan/ditampilkan.
+
+### 1.8 `Claim`
+
+```json
+{
+  "id": "KLM-0007",
+  "status": "menunggu_verifikasi",
+  "statusLabel": "Menunggu Verifikasi",
+  "foundReport": { "...": "Report" },
+  "lostReport": { "...": "Report atau null" },
+  "claimant": { "name": "Maysha Putri", "initials": "MP", "affiliation": "Fakultas Sains dan Teknologi" },
+  "matchScore": 95,
+  "proofText": "Saya kehilangan AirPods ini saat belajar di perpustakaan, case ada di tas.",
+  "ciriAnswer": "Ada ukiran huruf M di bagian bawah casing",
+  "proofImages": ["http://localhost:3000/uploads/c1b2a3.jpg"],
+  "referenceCiriKhusus": "Ukiran kecil \"M\" di bagian bawah casing",
+  "verifier": "penemu",
+  "disputed": false,
+  "canReview": true,
+  "canCancel": false,
+  "reviewNote": null,
+  "conversationId": null,
+  "createdAt": "2025-10-12T03:30:00Z",
+  "reviewedAt": null
+}
+```
+
+| Field | Siapa yang menerima |
+|---|---|
+| `proofText`, `ciriAnswer`, `proofImages` | pengklaim, verifikator (penemu bila bukan sengketa), admin |
+| `referenceCiriKhusus` (= `reports.ciri_khusus`) | **hanya** verifikator & admin — tidak pernah ke pengklaim |
+| `claimant.*` untuk penemu | nama depan + inisial sebelum disetujui ⚠️(9) |
+
+`verifier`: `penemu` \| `admin`. `canReview` dihitung server (penemu non-sengketa, atau admin*).
+
+### 1.9 `Handover`
+
+```json
+{
+  "id": "TRX-UNAIR-90241",
+  "status": "terjadwal", "statusLabel": "Terjadwal",
+  "method": "qr",
+  "item": { "id": "TMU-2481", "name": "AirPods Pro Gen 2", "image": "http://localhost:3000/uploads/7f3c9a1e.jpg" },
+  "claimId": "KLM-0007", "conversationId": "12", "inventoryId": null,
+  "scheduledAt": "2025-10-12T06:00:00Z", "dateLabel": "12 Oktober 2025", "timeLabel": "13.00 WIB",
+  "location": "Pos Satpam Kampus B", "locationId": 11,
+  "note": "Saya memakai jaket biru.",
+  "myRole": "owner",
+  "proposedByMe": false,
+  "canAccept": true,
+  "canShowQr": false,
+  "canScan": false,
+  "qrExpiresAt": null,
+  "completedAt": null,
+  "rating": null
+}
+```
+`myRole`: `owner` (menunjukkan QR) \| `holder` (memindai) \| `admin`.
+
+### 1.10 `User` (me)
+
+```json
+{
+  "id": 3, "nimNip": "042211533001", "name": "Maysha Putri", "initials": "MP",
+  "email": "maysha.putri@unair.ac.id", "phone": "081234567890",
+  "role": "user", "isSuperAdmin": false,
+  "civitasType": "mahasiswa", "faculty": "Fakultas Sains dan Teknologi", "studyProgram": "Sistem Informasi",
+  "position": null, "lokasiPenugasan": null,
+  "avatarUrl": null, "status": "aktif", "statusLabel": "Aktif", "verified": true,
+  "notificationPrefs": { "match": true, "chat": true, "handoverReminder": true }
+}
+```
+Admin: `position` ("Petugas Kampus B"), `lokasiPenugasan { id, name, path: "Kampus B › Perpustakaan" }`.
+
+### 1.11 `Category`
+
+```json
+{ "id": 1, "slug": "elektronik", "name": "Elektronik", "sortOrder": 1, "active": true }
+```
+
+---
+
+## 2. Auth
+
+### `POST /auth/login` — —
+```json
+{ "nimNip": "042211533001", "password": "rahasia", "remember": true, "portal": "user" }
+```
+| Field | Aturan |
+|---|---|
+| `nimNip` | string min 6 |
+| `password` | string min 4 |
+| `remember` | opsional; `true` → JWT 30 hari, selain itu 12 jam |
+| `portal` | opsional `user` \| `admin`; `admin` untuk akun non-admin → **403** `"Akun ini tidak terdaftar sebagai admin."`. Tidak pernah memberi role. |
+
+200 `{ "data": { "token": "eyJ…", "expiresAt": "2025-11-11T03:00:00Z", "user": User } }`
+· 401 `"Identitas atau kata sandi tidak sesuai. Coba kembali."` · 403 akun ditangguhkan/diblokir · 422.
+
+### `GET /auth/me` — user → 200 `{ "data": User }` · 401 → FE ke `session-expired`.
+### `POST /auth/logout` — user → menaikkan `token_version` (semua sesi akun berakhir). 204.
+
+---
+
+## 3. Profil, meta, berkas
+
+### `GET /me` — user → `{ "data": User }`
+
+### `PATCH /me` — user
+```json
+{ "email": "maysha.putri@unair.ac.id", "phone": "081234567890", "avatarUrl": "http://localhost:3000/uploads/a1.jpg" }
+```
+Field lain (`name`, `nimNip`, `role`, `faculty`, `studyProgram`, `lokasiPenugasan`) → 422 ⚠️(9). 200 `User`.
+
+### `PATCH /me/settings` — user
+```json
+{ "notificationPrefs": { "match": true, "chat": false, "handoverReminder": true } }
+```
+
+### `GET /me/summary` — user
+```json
+{ "data": { "totalReports": 4, "lostReports": 2, "foundReports": 2, "matched": 1, "completed": 1, "savedItems": 3, "openClaims": 1, "claimsToReview": 0, "activeConversations": 1 } }
+```
+
+### `GET /meta` — user
+```json
+{
+  "data": {
+    "categories": [ { "id": 1, "slug": "elektronik", "name": "Elektronik" } ],
+    "colors": [ { "code": "hitam", "label": "Hitam" }, { "code": "putih", "label": "Putih" }, { "code": "lainnya", "label": "Lainnya" } ],
+    "locations": [ { "id": 3, "name": "Perpustakaan Kampus B", "path": "Kampus B › Perpustakaan Kampus B", "kind": "gedung" } ],
+    "meetingPoints": [ { "id": 11, "name": "Pos Satpam Kampus B" }, { "id": 12, "name": "Lobby Perpustakaan" }, { "id": 13, "name": "Kantor Lost & Found" } ],
+    "conditions": [ { "code": "baik", "label": "Baik" }, { "code": "rusak_ringan", "label": "Rusak ringan" }, { "code": "rusak_berat", "label": "Rusak berat" } ],
+    "suggestedKeywords": ["Elektronik", "Dompet", "Kunci", "Dokumen", "Botol minum"],
+    "statusLabels": { "report": { "menunggu_verifikasi": "Menunggu Verifikasi" }, "claim": {}, "handover": {}, "inventory": {}, "conversation": {} },
+    "matchMinScore": 75
+  }
+}
+```
+Hanya kategori `active`. Daftar warna lengkap: backend-design §4.7.
+
+### `POST /uploads` — user (`/api/uploads`)
+`multipart/form-data`: `file` (jpg/png/webp, maks 5 MB), `purpose` = `report` \| `claim_proof` \| `chat` \| `avatar`.
+Visibilitas ditentukan server: `report`/`avatar` → `public`; `claim_proof`/`chat` → `private`.
+201:
+```json
+{ "data": { "id": 55, "url": "http://localhost:3000/uploads/c1b2a3d4e5.jpg", "visibility": "private", "mime": "image/jpeg", "sizeBytes": 183422 } }
+```
+422 tipe/ukuran. Disimpan via `StorageDriver` lokal di `backend/storage/uploads`.
+
+### `GET /uploads/{fileKey}` (di luar `/api`)
+- `public` → 200 berkas, tanpa auth, `Cache-Control: public, max-age=86400`.
+- `private` → wajib Bearer; diizinkan untuk pengunggah, pihak klaim/percakapan terkait, dan admin.
+  Selain itu **404** (tidak membocorkan keberadaan berkas).
+- `fileKey` divalidasi ketat (`^[a-f0-9]{16,64}\.(jpg|png|webp)$`) untuk mencegah path traversal.
+
+### `POST /ai/autofill` — user
+```json
+{ "uploadId": 55 }
+```
+200 `{ "data": { "available": true, "suggestions": { "name": "AirPods Pro Gen 2", "categoryId": 1, "category": "Elektronik", "colorCode": "putih", "attributes": ["casing putih"] }, "confidence": 0.82 } }`
+Bila `AI_SERVICE_URL` kosong: 200 `{ "data": { "available": false, "suggestions": null } }`. Tidak wajib untuk membuat laporan.
+
+---
+
+## 4. Laporan (user)
+
+### `GET /reports` — user
+Hanya status publik (bukan `menunggu_verifikasi`/`ditolak`/`dibatalkan`).
+
+| Query | Keterangan |
+|---|---|
+| `q` | teks bebas: nama, deskripsi, kategori, warna, lokasi (tidak pernah mencari di `ciri_khusus`) |
+| `type` | `lost` \| `found` |
+| `categoryId`, `colorCode`, `locationId` | filter (`locationId` mencakup turunannya) |
+| `dateFrom`, `dateTo` | `YYYY-MM-DD` atas `occurredDate` |
+| `status` | kode |
+| `sort` | `recent` (default) \| `score` |
+
+200 list `Report`.
+
+### `GET /reports/recommendations` — user → list `Report` lawan dengan match ≥ `min_score`, urut skor.
+
+### `GET /reports/{kode}` — user
+200 `ReportDetail`. 404 bila tidak publik dan penonton bukan pelapor/admin.
+
+### `POST /reports` — user
+```json
+{
+  "type": "found",
+  "name": "AirPods Pro Gen 2",
+  "categoryId": 1,
+  "colorCode": "putih",
+  "colorOther": null,
+  "locationId": 3,
+  "locationText": "Meja area baca lantai 2",
+  "occurredDate": "2025-10-12",
+  "occurredTime": "09:40",
+  "description": "Casing dan earbuds dalam kondisi baik.",
+  "ciriKhusus": "Ukiran kecil M di bawah casing",
+  "nomorSeri": null,
+  "additionalInfo": null,
+  "condition": "baik",
+  "imageUploadId": 54
+}
+```
+| Field | Aturan |
+|---|---|
+| `type` | wajib `lost` \| `found` |
+| `name` | wajib 2–120 |
+| `categoryId` | wajib, kategori aktif |
+| `colorCode` | wajib, daftar tetap; `colorOther` wajib (1–40) bila `lainnya` |
+| `locationId` | wajib; `locationText` opsional ≤ 200 |
+| `occurredDate` | wajib, ≤ hari ini; `occurredTime` opsional `HH:mm` |
+| `description` | wajib 5–2000 |
+| `ciriKhusus` | **wajib untuk `found`** (dasar verifikasi klaim), opsional untuk `lost`; tidak publik |
+| `condition` | wajib bila `found` |
+| `imageUploadId` | wajib bila `found` (upload `purpose=report` milik penonton), opsional bila `lost` |
+
+201 `ReportDetail` (`menunggu_verifikasi` ⚠️(7)). Efek: riwayat status, notifikasi `report`.
+
+### `PATCH /reports/{kode}` — pelapor
+Subset field `POST /reports` (kecuali `type`). 403 bukan pelapor · 409 status tidak bisa diedit. Memicu hitung ulang matching. 200 `ReportDetail`.
+
+### `POST /reports/{kode}/cancel` — pelapor
+`{ "reason": "Barang sudah ketemu sendiri" }` (opsional). 200 `ReportDetail` (`dibatalkan`).
+409 bila sudah `menunggu_pertemuan` atau final. Efek: klaim terbuka → `dibatalkan` + notifikasi.
+
+### `GET /reports/{kode}/history` — pelapor / admin
+```json
+{ "data": [ { "from": "menunggu_verifikasi", "fromLabel": "Menunggu Verifikasi", "to": "menunggu_klaim", "toLabel": "Menunggu Klaim", "by": "Admin Putri", "reason": null, "at": "2025-10-12T04:00:00Z" } ] }
+```
+
+### `GET /reports/{kode}/matches` — pelapor / admin → list `Match` (user: hanya ≥ `min_score`).
+### `GET /matches/{id}` — pelapor salah satu sisi / admin → `Match`.
+
+### `POST /reports/{kode}/flags` — user
+`{ "reason": "Foto tidak sesuai dengan deskripsi" }` (10–1000). 201 `{ "data": { "id": 5, "status": "baru" } }`.
+
+### `GET /me/reports` — user → query `type` (`all`/`lost`/`found`), `status`. List `Report` termasuk non-publik.
+
+### Simpanan
+| Method | Path | Auth | Respons |
+|---|---|---|---|
+| GET | `/me/saved` | user | list `Report` |
+| PUT | `/me/saved/{kode}` | user | `{ "data": { "saved": true } }` (idempoten) |
+| DELETE | `/me/saved/{kode}` | user | `{ "data": { "saved": false } }` |
+
+---
+
+## 5. Klaim verifikasi kepemilikan
+
+### `POST /reports/{kode}/claims` — user
+"Ajukan Verifikasi Kepemilikan". `{kode}` harus laporan **found** yang publik.
+```json
+{
+  "lostReportId": "TMU-2474",
+  "proofText": "Saya kehilangan AirPods ini saat belajar di perpustakaan lantai 2 pada pagi hari.",
+  "ciriAnswer": "Ada ukiran huruf M di bagian bawah casing",
+  "proofUploadIds": [61]
+}
+```
+| Field | Aturan |
+|---|---|
+| `proofText` | wajib 20–2000 — bukti/kronologi kepemilikan |
+| `ciriAnswer` | wajib 3–1000 — jawaban ciri khusus barang |
+| `proofUploadIds` | opsional, maks 3, upload `purpose=claim_proof` milik pengklaim |
+| `lostReportId` | opsional, laporan lost milik pengklaim |
+
+201 `{ "data": Claim }`.
+Error: 403 klaim laporan sendiri · 404 laporan tidak publik/bukan found · 409
+`"Kamu sudah memiliki klaim yang sedang diproses untuk barang ini."` / `"Barang ini sedang dalam proses serah terima dengan pengklaim lain."` (ada klaim `disetujui`) / laporan final.
+Efek: laporan `proses_verifikasi`; bila klaim terbuka > 1 → semua `disputed=true`, verifikator = admin;
+notifikasi `claim` ke verifikator.
+
+### `GET /me/claims` — user
+Query `role` = `claimant` \| `holder` \| `all` (default), `status`. List `Claim`.
+
+### `GET /claims/{kode}` — pengklaim / holder / admin → `Claim` (field sensitif sesuai tabel §1.8).
+
+### `POST /claims/{kode}/approve` — verifikator
+Penemu bila `verifier = penemu`; admin* bila `admin_titip` atau `disputed`.
+```json
+{ "note": "Ciri cocok dengan laporan." }
+```
+200:
+```json
+{ "data": { "claim": { "...": "Claim (disetujui, conversationId: \"12\")" }, "conversation": { "...": "Conversation" } } }
+```
+403 bukan verifikator / di luar wilayah · 409 bukan `menunggu_verifikasi` atau sudah ada klaim `disetujui`.
+Efek: percakapan dibuat + pesan sistem; laporan `menunggu_pertemuan`; inventory `menunggu_pengambilan`;
+notifikasi ke pengklaim (dan klaim tertahan diberi tahu sedang ditahan).
+
+### `POST /claims/{kode}/reject` — verifikator
+```json
+{ "note": "Ciri yang disebutkan tidak sesuai." }
+```
+`note` wajib 5–500. 200 `Claim` (`ditolak`). Bila sisa klaim terbuka tinggal 1 dan laporan bukan
+`admin_titip`, `disputed` kembali `false` dan verifikator kembali ke penemu.
+
+### `POST /claims/{kode}/cancel` — pengklaim
+200 `Claim` (`dibatalkan`). Bila klaim sudah `disetujui`: percakapan → `ditutup` (read-only), serah terima
+aktif → `dibatalkan`, klaim tertahan kembali ke antrian. 409 bila serah terima sudah `selesai`.
+
+---
+
+## 6. Chat
+
+Percakapan **hanya dibuat sistem** saat klaim disetujui; tidak ada endpoint pembuatan.
+
+### `GET /conversations` — user → list `Conversation` (query `status` opsional), urut `lastMessageAt` desc.
+### `GET /conversations/{id}` — peserta → `Conversation` · 403 bukan peserta.
+
+### `GET /conversations/{id}/messages` — peserta
+Query `before` (id pesan), `limit` (default 50). Urutan naik.
+`{ "data": { "items": [Message], "hasMore": false } }`
+
+### `POST /conversations/{id}/messages` — peserta
+```json
+{ "text": "Saya bisa ke Pos Satpam jam 13.00.", "attachmentUploadId": null }
+```
+`text` 1–2000 (boleh kosong bila ada lampiran `purpose=chat`). 201 `Message`.
+**409** `{ "error": "Percakapan telah dikunci karena serah terima selesai." }` (atau `"…karena klaim dibatalkan."` untuk `ditutup`).
+
+### `POST /conversations/{id}/read` — peserta
+`{ "lastMessageId": 3 }` → 204.
+
+---
+
+## 7. Serah terima & QR
+
+### `POST /conversations/{id}/handovers` — peserta
+```json
+{ "scheduledDate": "2025-10-12", "scheduledTime": "13:00", "meetingLocationId": 11, "note": "Saya memakai jaket biru." }
+```
+Tanggal+waktu di masa depan; `meetingLocationId` harus titik temu aktif; `note` ≤ 500.
+201 `Handover` (`menunggu_konfirmasi`). 409 bila percakapan terkunci/ditutup atau sudah ada serah terima aktif.
+
+### `GET /handovers/{kode}` — pihak terkait / admin → `Handover`
+
+### `POST /handovers/{kode}/accept` — pihak yang tidak mengusulkan
+200 `Handover` (`terjadwal`).
+
+### `POST /handovers/{kode}/reject` — pihak terkait
+```json
+{ "reason": "Saya ada kelas jam itu", "proposeNew": { "scheduledDate": "2025-10-13", "scheduledTime": "10:00", "meetingLocationId": 12 } }
+```
+`proposeNew` opsional → yang lama `dibatalkan`, usulan baru `menunggu_konfirmasi`. 200 `Handover` terbaru.
+
+### `GET /handovers/{kode}/qr` — **pemilik** (`owner`)
+Hanya saat `terjadwal`. Setiap panggilan me-rotasi token (token lama gugur). Berlaku 30 menit ⚠️.
+```json
+{ "data": { "handoverId": "TRX-UNAIR-90241", "qrPayload": "temuunair:v1:TRX-UNAIR-90241:Q2ZsT0x…", "expiresAt": "2025-10-12T06:30:00Z", "item": { "id": "TMU-2481", "name": "AirPods Pro Gen 2" } } }
+```
+403 bukan pemilik · 409 bukan `terjadwal`.
+
+### `POST /handovers/scan` — **penemu** (`holder`) atau admin* wilayah barang
+```json
+{ "qrPayload": "temuunair:v1:TRX-UNAIR-90241:Q2ZsT0x…" }
+```
+200 `{ "data": { "handover": Handover, "conversationLocked": true } }`.
+422 `{ "error": "QR tidak valid", "details": { "reason": "expired" } }` — `invalid` \| `expired` \| `used` \| `wrong_transaction` (FE → `qr-error`).
+403 pemindai bukan holder/admin wilayah. Efek: backend-design §5.3 langkah 7.
+
+### `POST /handovers/{kode}/rating` — pemilik
+`{ "rating": 5, "comment": "Cepat dan ramah" }` (1–5). 200 `Handover`. 409 belum selesai / sudah dinilai.
+
+### `GET /me/handovers` — user → query `status`; list `Handover`.
+
+---
+
+## 8. Notifikasi
+
+| Method | Path | Auth | Query | Respons |
+|---|---|---|---|---|
+| GET | `/notifications` | user | `type`, `unread=true` | list `AppNotification` |
+| GET | `/notifications/unread-count` | user | — | `{ "data": { "count": 2 } }` |
+| POST | `/notifications/{id}/read` | user | — | `{ "data": AppNotification }` |
+| POST | `/notifications/read-all` | user | — | `{ "data": { "updated": 2 } }` |
+
+---
+
+## 9. Admin
+
+Semua: role admin (403 untuk user). **Baca tidak dibatasi wilayah; ubah wajib `canManage`** (403
+`"Di luar lokasi penugasan Anda."`). Setiap mutasi menulis `admin_activity_logs`.
+
+### `GET /admin/dashboard` — admin
+Query `scope` = `mine` (default, subtree lokasi penugasan) \| `all`.
+```json
+{
+  "data": {
+    "admin": { "name": "Admin Putri", "lokasiPenugasan": "Kampus B › Perpustakaan", "isSuperAdmin": false },
+    "totals": { "reports": 136, "lost": 58, "found": 78, "activeReports": 42, "pendingVerification": 6, "inventoryStored": 96, "claimsPending": 7, "claimsDisputed": 3, "returned": 64, "users": 1238 },
+    "successRate": { "value": 84, "deltaVsPrev": 6.2 },
+    "matches": { "new": 5, "needsReview": 3 },
+    "monthlyTrend": [ { "month": "2025-05", "label": "Mei", "lost": 9, "found": 12 } ],
+    "incomingDeposits": { "count": 8, "items": [ "Report" ] },
+    "recentActivity": [ { "description": "Memverifikasi laporan #TMU-2481", "by": "Admin Putri", "at": "2025-10-12T04:00:00Z" } ],
+    "tools": { "reportsNeedingAttention": 42, "inventoryStored": 96, "registeredUsers": 1238, "matchMinScore": 75 }
+  }
+}
+```
+
+### `GET /admin/reports` — admin
+Query: `type`, `q` (nama atau kode), `categoryId`, `colorCode`, `locationId`, `status`, `source`,
+`scope` (`all` default \| `mine`), `dateFrom`, `dateTo`, `sort`, `page`, `limit`. List `Report` (+ `canManage`).
+
+### `POST /admin/reports` — admin
+```json
+{
+  "type": "found",
+  "source": "admin_titip",
+  "name": "Tas Ransel Navy",
+  "categoryId": 5,
+  "colorCode": "navy",
+  "locationId": 4,
+  "locationText": "Meja baca lantai 3",
+  "occurredDate": "2025-10-12",
+  "occurredTime": "16:10",
+  "description": "Tas ransel navy berisi buku kuliah.",
+  "ciriKhusus": "Gantungan kunci boneka beruang",
+  "adminNotes": "Diserahkan satpam shift pagi",
+  "imageUploadId": 70,
+  "condition": "baik",
+  "depositor": { "name": "Pak Budi (Satpam)", "nimNip": null, "phone": "081200000000" },
+  "reporterNimNip": null,
+  "storage": { "locationId": 7, "room": "R. 104", "cabinet": "Rak B", "storageCode": "B-14" }
+}
+```
+| Field | Aturan |
+|---|---|
+| `source` | `user` (diinput admin atas nama pengguna) \| `admin_titip` |
+| `reporterNimNip` | **wajib bila `source=user`**: akun pengguna yang melapor → `reporter_id`; `created_by_id` = admin |
+| `storage` | wajib bila `admin_titip` (dan `type` harus `found`); `storage.locationId` harus `is_storage` dan dalam wilayah admin |
+| `locationId` | wajib; untuk `source=user` harus dalam wilayah admin |
+| `ciriKhusus` | kolom terpisah, wajib untuk `found` — tidak digabung ke `description` |
+| `condition` | wajib bila `found` |
+
+201 `{ "data": { "report": ReportDetail, "inventory": InventoryItem | null } }`.
+Laporan admin langsung terverifikasi (`tersimpan_lnf` / `aktif` / `menunggu_klaim`). Satu transaksi DB.
+
+### `GET /admin/reports/{kode}` — admin → `ReportDetail` versi admin.
+
+### `PATCH /admin/reports/{kode}` — admin*
+```json
+{ "name": "Tas Ransel Navy", "status": "aktif", "statusReason": "Koreksi status", "locationId": 4, "description": "…", "adminNotes": "…" }
+```
+Field `POST /admin/reports` (kecuali `type`, `source`) + `status`/`statusReason`. Transisi divalidasi (409);
+membuka kembali status final wajib `statusReason`. Memindah `locationId` ke luar wilayah → 403 (kecuali super). 200 `ReportDetail`.
+
+### `POST /admin/reports/{kode}/verify` — admin*
+200 `ReportDetail` (`aktif` / `menunggu_klaim`). 409 bila bukan `menunggu_verifikasi`. Memicu matching.
+
+### `POST /admin/reports/{kode}/reject` — admin*
+`{ "reason": "Foto tidak menunjukkan barang yang dilaporkan." }` (5–500). 200 `ReportDetail` (`ditolak`).
+
+### Inventory
+| Method | Path | Auth | Keterangan |
+|---|---|---|---|
+| GET | `/admin/inventory` | admin | Query `q`, `status`, `categoryId`, `locationId`, `scope`, `incoming=true`, `overdue=true`. List `InventoryItem`. |
+| POST | `/admin/inventory` | admin* | Laporan found **pengguna** yang barangnya dibawa ke kantor: `{ "reportId": "TMU-2466", "condition": "baik", "storage": { "locationId": 7, "cabinet": "Lemari C", "storageCode": "C-02" } }` → 201 `InventoryItem`. 409 bila sudah ada inventory / bukan found. Holder klaim berikutnya = admin. |
+| GET | `/admin/inventory/{kode}` | admin | `InventoryItem` + `report: Report` |
+| PATCH | `/admin/inventory/{kode}` | admin* | `{ "condition": "rusak_ringan", "storage": {…}, "status": "selesai", "note": "…" }`. Status `sudah_diambil` hanya lewat serah terima → 409. `tidak_aktif` wajib `note`. Pindah ke luar wilayah → 403. |
+| GET | `/admin/inventory/{kode}/history` | admin | `[ { "action": "pindah_lokasi", "before": {…}, "after": {…}, "by": "Admin Putri", "note": "…", "at": "…" } ]` |
+
+### `POST /admin/inventory/{kode}/retrieval` — admin* (cadangan tanpa QR)
+```json
+{ "claimId": "KLM-0007", "receiverNimNip": "042211533001", "identityVerified": true, "ownershipVerified": true, "note": "Pemilik tidak bisa membuka aplikasi; KTM dicek." }
+```
+| Field | Aturan |
+|---|---|
+| `claimId` | wajib, status `disetujui`, untuk laporan inventory ini |
+| `receiverNimNip` | wajib, harus sama dengan NIM/NIP pengklaim |
+| `identityVerified`, `ownershipVerified` | wajib `true` |
+| `note` | wajib 5–500 (alasan tidak memakai QR) |
+
+201 `{ "data": { "handover": Handover (method admin_manual, selesai), "inventory": InventoryItem (sudah_diambil) } }`.
+409 bila sudah diambil/selesai/tidak aktif.
+
+### Klaim (admin)
+| Method | Path | Auth | Keterangan |
+|---|---|---|---|
+| GET | `/admin/claims` | admin | Query `status`, `disputed`, `reportId`, `scope` (`mine` default), `verifier`. List `Claim`. |
+| POST | `/claims/{kode}/approve` · `/reject` | admin* | Sama dengan §5; admin hanya untuk `admin_titip` atau `disputed` (klaim biasa milik penemu → 403 `"Klaim ini diverifikasi oleh penemu."`) |
+
+### Kategori
+| Method | Path | Auth | Body | Respons |
+|---|---|---|---|---|
+| GET | `/admin/categories` | admin | — | list `Category` (termasuk nonaktif) |
+| POST | `/admin/categories` | super ⚠️ | `{ "name": "Jam tangan", "sortOrder": 9 }` | 201 `Category`; 409 nama/slug duplikat |
+| PATCH | `/admin/categories/{id}` | super ⚠️ | `{ "name": "…", "sortOrder": 3, "active": false }` | 200 `Category`. Tidak ada DELETE (laporan lama tetap merujuk). `Lainnya` tidak bisa dinonaktifkan (409). |
+
+### Matching
+| Method | Path | Auth | Body / Query | Respons |
+|---|---|---|---|---|
+| GET | `/admin/matches` | admin | `band`, `status`, `minScore`, `scope` | list `Match` |
+| PATCH | `/admin/matches/{id}` | admin* | `{ "status": "ditinjau" }` | `Match` |
+| GET | `/admin/match-config` | admin | — | `MatchConfig` |
+| PUT | `/admin/match-config` | super ⚠️ | `MatchConfig` tanpa `updated*` | `MatchConfig` |
+
+```json
+{ "minScore": 75, "highScore": 85, "weights": { "semantic": 0.3, "attribute": 0.25, "visual": 0.2, "location": 0.15, "time": 0.1 }, "dateWindowDays": 14, "updatedBy": "Admin Putri", "updatedAt": "2025-10-10T02:00:00Z" }
+```
+Validasi: `minScore` 50–95 (slider FE), `highScore` > `minScore` & ≤ 100, bobot 0–1, total 1 (±0,001).
+Bobot di atas hanya nilai awal seed, bukan bobot final (README §7.4).
+
+### Pengguna
+| Method | Path | Auth | Body / Query | Respons |
+|---|---|---|---|---|
+| GET | `/admin/users` | admin | `q` (nama/NIM/NIP), `faculty`, `studyProgram`, `status`, `role` | list `AdminUserRow` |
+| GET | `/admin/users/{id}` | admin | — | `AdminUserDetail` |
+| POST | `/admin/users/{id}/status` | admin ⚠️ | `{ "status": "ditangguhkan", "reason": "Laporan palsu berulang" }` | `AdminUserDetail` |
+
+`AdminUserRow`:
+```json
+{ "id": 3, "name": "Maysha Putri", "initials": "MP", "nimNip": "042211533001", "role": "user", "civitasType": "mahasiswa", "faculty": "Fakultas Sains dan Teknologi", "studyProgram": "Sistem Informasi", "status": "aktif", "statusLabel": "Aktif", "verified": true }
+```
+`AdminUserDetail` = row + `{ "counts": { "reports": 4, "found": 2, "claims": 1, "conversations": 1, "handoversCompleted": 1 }, "rating": 4.9, "recentActivity": [ { "text": "Melaporkan AirPods Pro Gen 2", "at": "…" } ], "lokasiPenugasan": null, "isSuperAdmin": false }`.
+`reason` wajib selain `aktif`; `ditangguhkan`/`diblokir` menaikkan `token_version`. Menangguhkan diri sendiri
+atau admin lain tanpa super admin → 409/403. Email & telepon tidak ditampilkan di daftar (privasi).
+
+### Analitik
+`GET /admin/analytics?period=7d|30d|1y|semester|custom&from=&to=&locationId=` — admin
+```json
+{
+  "data": {
+    "period": { "from": "2025-09-12", "to": "2025-10-12", "label": "30 hari" },
+    "totals": { "lost": 58, "found": 78, "returned": 64, "inventoryStored": 96 },
+    "successHandoverRate": { "value": 84, "deltaVsPrev": 6.2 },
+    "avgReturnDays": 2.8,
+    "matchingEffectiveness": 91,
+    "trend": [ { "bucket": "2025-10", "label": "Okt", "lost": 12, "found": 15 } ],
+    "byCategory": [ { "category": "Elektronik", "count": 34 } ],
+    "byLocation": [ { "location": "Kampus B", "count": 41 } ],
+    "inventoryActivity": { "received": 20, "retrieved": 17 },
+    "claims": { "submitted": 30, "approved": 22, "rejected": 6, "disputed": 3 },
+    "matching": { "generated": 120, "high": 40, "review": 50, "low": 30, "leadingToHandover": 36 }
+  }
+}
+```
+Definisi usulan: `successHandoverRate` = found `selesai` ÷ found terverifikasi; `avgReturnDays` =
+rata-rata (`handover.completed_at` − `report.created_at`); `matchingEffectiveness` = % serah terima selesai
+yang klaimnya berasal dari match ≥ `min_score`.
+
+`GET /admin/analytics/export?format=pdf|xlsx&…` — sebelum diimplementasikan: **501** `{ "error": "Ekspor belum tersedia." }`.
+
+### Log aktivitas
+`GET /admin/activity-logs?adminId=me|all|{id}&action=&from=&to=&page=` — admin (default `me`).
+```json
+{ "data": { "items": [ { "id": 88, "admin": "Admin Putri", "action": "report.verify", "description": "Memverifikasi laporan #TMU-2481", "entityRef": "TMU-2481", "at": "2025-10-12T04:00:00Z" } ], "page": 1, "limit": 20, "total": 4 } }
+```
+
+### Flag konten
+| Method | Path | Auth | Body | Respons |
+|---|---|---|---|---|
+| GET | `/admin/flags` | admin | query `status` | list flag |
+| PATCH | `/admin/flags/{id}` | admin* | `{ "status": "ditinjau" }` | flag |
+
+---
+
+## 10. Ringkasan endpoint
+
+| # | Method | Path | Auth |
+|---|---|---|---|
+| 1 | POST | `/auth/login` | — |
+| 2 | GET | `/auth/me` | user |
+| 3 | POST | `/auth/logout` | user |
+| 4 | GET / PATCH | `/me` | user |
+| 5 | PATCH | `/me/settings` | user |
+| 6 | GET | `/me/summary` | user |
+| 7 | GET | `/meta` | user |
+| 8 | POST | `/uploads` | user |
+| 9 | GET | `/uploads/{fileKey}` *(di luar `/api`)* | — / pihak berwenang (private) |
+| 10 | POST | `/ai/autofill` | user |
+| 11 | GET / POST | `/reports` | user |
+| 12 | GET | `/reports/recommendations` | user |
+| 13 | GET / PATCH | `/reports/{kode}` | user · pelapor |
+| 14 | POST | `/reports/{kode}/cancel` | pelapor |
+| 15 | GET | `/reports/{kode}/history` | pelapor / admin |
+| 16 | GET | `/reports/{kode}/matches` | pelapor / admin |
+| 17 | POST | `/reports/{kode}/flags` | user |
+| 18 | POST | `/reports/{kode}/claims` | user |
+| 19 | GET | `/matches/{id}` | pihak terkait / admin |
+| 20 | GET | `/me/reports` | user |
+| 21 | GET · PUT · DELETE | `/me/saved` · `/me/saved/{kode}` | user |
+| 22 | GET | `/me/claims` · `/claims/{kode}` | user / admin |
+| 23 | POST | `/claims/{kode}/approve` · `/reject` | verifikator (penemu / admin*) |
+| 24 | POST | `/claims/{kode}/cancel` | pengklaim |
+| 25 | GET | `/conversations` · `/conversations/{id}` | peserta |
+| 26 | GET / POST | `/conversations/{id}/messages` | peserta |
+| 27 | POST | `/conversations/{id}/read` | peserta |
+| 28 | POST | `/conversations/{id}/handovers` | peserta |
+| 29 | GET | `/handovers/{kode}` | pihak terkait / admin |
+| 30 | POST | `/handovers/{kode}/accept` · `/reject` | pihak terkait |
+| 31 | GET | `/handovers/{kode}/qr` | pemilik |
+| 32 | POST | `/handovers/scan` | penemu / admin* |
+| 33 | POST | `/handovers/{kode}/rating` | pemilik |
+| 34 | GET | `/me/handovers` | user |
+| 35 | GET | `/notifications` · `/notifications/unread-count` | user |
+| 36 | POST | `/notifications/{id}/read` · `/notifications/read-all` | user |
+| 37 | GET | `/admin/dashboard` | admin |
+| 38 | GET / POST | `/admin/reports` | admin |
+| 39 | GET / PATCH | `/admin/reports/{kode}` | admin · admin* |
+| 40 | POST | `/admin/reports/{kode}/verify` · `/reject` | admin* |
+| 41 | GET / POST | `/admin/inventory` | admin · admin* |
+| 42 | GET / PATCH | `/admin/inventory/{kode}` | admin · admin* |
+| 43 | GET | `/admin/inventory/{kode}/history` | admin |
+| 44 | POST | `/admin/inventory/{kode}/retrieval` | admin* |
+| 45 | GET | `/admin/claims` | admin |
+| 46 | GET / POST / PATCH | `/admin/categories` · `/admin/categories/{id}` | admin · super |
+| 47 | GET / PATCH | `/admin/matches` · `/admin/matches/{id}` | admin · admin* |
+| 48 | GET / PUT | `/admin/match-config` | admin · super |
+| 49 | GET | `/admin/users` · `/admin/users/{id}` | admin |
+| 50 | POST | `/admin/users/{id}/status` | admin |
+| 51 | GET | `/admin/analytics` · `/admin/analytics/export` | admin |
+| 52 | GET | `/admin/activity-logs` | admin |
+| 53 | GET / PATCH | `/admin/flags` · `/admin/flags/{id}` | admin · admin* |
