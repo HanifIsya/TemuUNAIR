@@ -100,112 +100,134 @@ Selesai = typecheck + build + test:api lulus. Jangan commit — tampilkan file y
 
 ---
 
-## Prompt 2 — Laporan, upload foto, kategori, pencarian, simpanan
+## Prompt 2 — Laporan, berkas, meta, simpanan, notifikasi
 
 ```
-Lanjutkan backend sesuai api-contract.md.
+Sumber kebenaran: docs/api-contract.md & docs/backend-design.md.
 
-1. Kategori: GET /api/categories.
-2. Upload: POST /api/uploads (multipart, jpg/png/webp ≤ 5MB) → URL publik. Simpan di backend/storage/uploads
-   dan sajikan lewat route GET /uploads/[file] (jangan di public/, karena `next start` tidak menyajikan file baru).
-   Buat abstraksi storage supaya nanti bisa diganti Supabase Storage/S3.
-3. Laporan (lost & found), dengan field sesuai README 5.4 A & B (termasuk tanggal + perkiraan waktu,
-   kondisi barang untuk found, ciri_khusus):
-   - POST /api/reports (status awal: menunggu_verifikasi atau aktif — ikuti keputusan di design doc)
-   - GET /api/reports/mine?type=all|lost|found  (Laporan Saya)
-   - GET /api/reports/:kode   (ciri_khusus disembunyikan kecuali pemilik/admin)
-   - PATCH /api/reports/:kode (hanya pemilik, hanya pada status yang boleh diedit)
-   - POST /api/reports/:kode/cancel
-   - GET /api/reports/:kode/history (riwayat perubahan status)
-   - GET /api/search?q=&category=&color=&location=&type=&date_from=&date_to= (Beranda & Search; ILIKE
-     dulu, siapkan kolom tsvector untuk full-text Indonesia)
-   - GET /api/home (rekomendasi untuk beranda: laporan terbaru + kecocokan saya)
-4. Simpanan: POST/DELETE /api/saved/:kode, GET /api/saved.
-5. Notifikasi: GET /api/notifications, PATCH /api/notifications/:id/read, PATCH /api/notifications/read-all.
-6. Setiap perubahan status laporan wajib tercatat di report_status_history.
-7. Tambah kasus uji ke test:api: buat laporan, edit, batal, pencarian, privasi ciri_khusus.
+1. §3: GET /api/meta, PATCH /api/me/settings, GET /api/me/summary.
+2. Berkas: POST /api/uploads (purpose → visibilitas, tabel uploads) + GET /uploads/{fileKey} lewat
+   StorageDriver lokal di backend/storage/uploads. Private → Bearer + cek akses, selain itu 404.
+   Validasi fileKey dengan regex, magic bytes (bukan cuma ekstensi), maks 5 MB.
+3. POST /api/ai/autofill → { available:false } selama AI_SERVICE_URL kosong.
+4. §4 laporan: GET /api/reports (filter, sort recent, paginasi, tidak pernah mencari di ciri_khusus),
+   GET/PATCH /api/reports/{kode}, POST /api/reports, POST /api/reports/{kode}/cancel,
+   GET /api/reports/{kode}/history, POST /api/reports/{kode}/flags, GET /api/me/reports, /api/me/saved.
+   Privasi ciriKhusus/nomorSeri (key dihilangkan), nama publik "Dimas A.", canEdit/canCancel/canClaim
+   dihitung server, setiap perubahan status masuk report_status_history.
+5. POST /api/admin/reports/{kode}/verify dan /reject (cek wilayah canManage + activity log).
+6. §8 notifikasi: list, unread-count, read, read-all.
+7. Hook kosong onReportChanged(reportId) dipanggil saat laporan dibuat/diubah/diverifikasi (isi di Prompt 3).
+
+Uji: lost & found (found tanpa foto/ciriKhusus → 422), laporan baru tidak publik sebelum diverifikasi,
+admin luar wilayah → 403, ciriKhusus tidak bocor (detail, list, pencarian), edit/cancel sesuai status,
+history, upload private 404 untuk orang lain, path traversal ditolak, simpanan idempoten, notifikasi.
 
 Selesai = typecheck + build + test:api lulus. Jangan commit — tampilkan file yang berubah + saran pesan commit, lalu berhenti.
 ```
 
 ---
 
-## Prompt 3 — Smart Matching (rule-based dulu, siap AI)
+## Prompt 3 — Smart Matching, rekomendasi, AI auto-fill
 
 ```
-Implementasikan matching sesuai README bagian 7, tapi TANPA model AI dulu.
+Sumber kebenaran: docs/api-contract.md (§1.7, §3 autofill, §4, §9 Matching) & docs/backend-design.md
+(§4.6 band, §5.1 visibilitas & notifikasi). Tanpa model AI dulu.
 
-1. backend/src/lib/matching/: fungsi murni `scoreMatch(lost, found, config)` yang mengembalikan
-   skor 0–100 + rincian per komponen: attribute (kategori, warna), text (kemiripan teks nama+deskripsi+ciri —
-   tokenisasi, stopword Indonesia, sinonim sederhana: hp=ponsel, dompet=wallet, dll.), location, time.
-   Komponen `visual` dan `semantic` disediakan sebagai slot yang saat ini bernilai null dan tidak dihitung
-   (bobotnya dinormalisasi ulang). Tulis unit test untuk fungsi ini.
-2. Bobot dan ambang (high_confidence, needs_review, minimum_score) dibaca dari tabel match_config.
-   Endpoint admin: GET/PATCH /api/admin/match-config.
-3. Setiap laporan baru/diubah → jalankan matching ke laporan aktif berlawanan jenis (60 hari),
-   simpan ke tabel matches (upsert), kelompokkan high/review/low, kirim notifikasi ke kedua pihak
-   untuk high confidence.
-4. Endpoint: GET /api/matches?for=:kode, GET /api/matches/:id (tampilan perbandingan sesuai README 7.5:
-   atribut yang sesuai & yang berbeda; tanpa membuka data sensitif).
-5. Admin: GET /api/admin/matching (monitoring) + PATCH /api/admin/matching/:id (approve/reject review).
-6. Siapkan antarmuka `AiService` (POST ke AI_SERVICE_URL kalau di-set) untuk smart auto-fill
-   (POST /api/ai/autofill dengan URL foto → saran nama/kategori/warna). Jika AI_SERVICE_URL kosong,
-   kembalikan 503 dengan pesan jelas — jangan pura-pura ada AI.
+1. backend/src/lib/matching/: fungsi murni scoreMatch(lost, found, config) → skor 0–100 + komponen
+   { semantic, attribute, visual, location, time } bernilai 0–1 atau null, matchedAttributes &
+   differentAttributes. Saat ini: attribute (kategori, warna), location (hierarki locations), time
+   (selisih occurred_date/time dalam date_window_days), semantic = kemiripan teks nama+deskripsi
+   (tokenisasi, stopword Indonesia, sinonim sederhana: hp=ponsel, dompet=wallet, …). visual = null.
+   Komponen null → bobotnya dinormalisasi ulang. ciri_khusus TIDAK dipakai untuk skor maupun
+   ditampilkan. Unit test fungsi ini.
+2. Isi hook onReportChanged: hitung ulang match laporan itu terhadap laporan berlawanan jenis yang belum
+   final (termasuk menunggu_verifikasi) dalam date_window_days; upsert ke matches; band
+   tinggi (≥ high_score) / tinjau (≥ min_score) / rendah. Hapus match yang tidak relevan lagi.
+3. Visibilitas & notifikasi (backend-design §5.1): pelapor melihat match bila laporan lawan terverifikasi;
+   admin melihat semua. Notifikasi `match` + status turunan potensi_cocok hanya setelah KEDUA laporan
+   terverifikasi dan skor ≥ min_score (matches.notified mencegah dobel). Implementasikan
+   recomputeReportStatus(reportId) untuk status turunan.
+4. Endpoint: GET /api/reports/recommendations, GET /api/reports/{kode}/matches, GET /api/matches/{id};
+   field `score` di objek Report (skor relevan bagi penonton).
+5. Admin: GET /api/admin/matches, PATCH /api/admin/matches/{id} (admin*), GET /api/admin/match-config,
+   PUT /api/admin/match-config (super admin; validasi bobot total 1, min 50–95, high > min) → hitung
+   ulang band.
+6. AiService: POST /api/ai/autofill { uploadId } → bila AI_SERVICE_URL di-set, teruskan ke layanan AI
+   (timeout, validasi respons, map ke categoryId/colorCode); bila kosong tetap 200 { available:false }.
+   Jangan pura-pura ada AI.
 
-Tambah uji. Selesai = typecheck + build + test:api lulus. Jangan commit — tampilkan file yang berubah + saran pesan commit, lalu berhenti.
-```
-
----
-
-## Prompt 4 — Klaim, chat, jadwal temu, QR serah terima
-
-```
-Implementasikan README bagian 5.5 dan 8.
-
-1. Klaim verifikasi kepemilikan: POST /api/claims (bukti + jawaban ciri khusus + foto opsional),
-   GET /api/claims/:id, PATCH bukti tambahan, POST /api/claims/:id/decision (approve|reject|request_more)
-   oleh penemu atau admin. Lebih dari satu klaim terbuka untuk barang yang sama → status sengketa,
-   hanya admin yang memutuskan. Klaim yang disetujui otomatis menolak klaim lain untuk barang itu.
-2. Percakapan: dibuat per transaksi/kandidat (bukan per laporan). GET /api/conversations (list dengan preview,
-   unread, transaction status), GET /api/conversations/:id/messages?after=, POST pesan.
-   Polling dulu; tulis catatan cara pindah ke WebSocket/SSE.
-3. Jadwal temu: POST /api/handovers/:id/appointment (waktu + titik aman kampus + metode langsung/titip admin).
-4. QR: buat token acak sekali pakai per handover. Pemilik (seeker) melihat QR; penemu atau admin yang memindai:
-   POST /api/handovers/scan { token } → validasi (salah token / sudah dipakai / bukan pihak berwenang → error
-   yang dipakai layar qr-error), set handover selesai, laporan terkait selesai, inventory terkait "sudah_diambil",
-   kirim pesan sistem, dan KUNCI hanya percakapan transaksi itu (read-only). POST pesan ke chat terkunci = 409.
-5. Uji end-to-end lengkap: laporan → match → klaim → approve → chat → jadwal → scan → chat terkunci,
-   plus: klaim ganda → sengketa → admin memutuskan, dan percakapan lain untuk laporan yang sama tetap aktif.
+Uji: unit scoreMatch, match terbentuk saat laporan dibuat, visibilitas sebelum/sesudah verifikasi,
+notifikasi hanya setelah kedua terverifikasi dan tidak dobel, ciri_khusus tidak muncul di Match,
+match-config hanya super admin.
 
 Selesai = typecheck + build + test:api lulus. Jangan commit — tampilkan file yang berubah + saran pesan commit, lalu berhenti.
 ```
 
 ---
 
-## Prompt 5 — Admin: laporan, buat laporan titipan, inventory, akun, analitik, log
+## Prompt 4 — Klaim, chat transaksi, serah terima & QR
 
 ```
-Implementasikan README bagian 6.
+Sumber kebenaran: docs/api-contract.md §1.4, §1.5, §1.8, §1.9, §5, §6, §7 & docs/backend-design.md
+§4.2–4.5, §5.3–5.4.
 
-1. Manajemen laporan: GET /api/admin/reports (filter type, kategori, lokasi, status, q pada nama/kode),
-   POST /api/admin/reports/:kode/verify | /reject {alasan} | PATCH status — semua tercatat di history.
-2. Admin create report: POST /api/admin/reports dengan source = user_reported | dititipkan_admin.
-   Untuk dititipkan_admin: SATU transaksi DB membuat laporan found + inventory_item yang terhubung,
-   status "Tersimpan di Lost & Found". Admin tidak boleh menginput dua kali.
-3. Inventory: GET (filter kategori/status/lokasi, search), GET detail, PATCH (kondisi, pindah lokasi
-   penyimpanan: fakultas/gedung/ruangan/rak/kode), POST /api/admin/inventory/:kode/retrieval
-   (verifikasi identitas pengambil, catat waktu) → update laporan & riwayat. Riwayat di inventory_history.
-4. Akun: GET /api/admin/users (filter fakultas, prodi, status, q), GET detail (jumlah laporan/temuan, aktivitas),
-   PATCH status aktif|suspended|blocked (wajib alasan untuk blocked).
-5. Dashboard: GET /api/admin/dashboard (angka ringkasan, perlu tindakan, aktivitas terbaru).
-6. Analitik: GET /api/admin/analytics?period=day|week|month|semester&from=&to=&location= berisi semua
-   indikator README 6.4 (total, rata-rata waktu pengembalian, success rate, efektivitas matching,
-   per kategori, per lokasi, tren, inventory). Semua dihitung dari data nyata.
-7. Admin activity log: setiap aksi admin dicatat; GET /api/admin/logs.
-8. Admin hanya mengelola laporan/inventory di lokasi penugasannya (kolom lokasi_penugasan di users) —
-   kecuali super admin.
+1. Klaim: POST /api/reports/{kode}/claims (hanya laporan found publik; proofText + ciriAnswer +
+   proofUploadIds opsional purpose=claim_proof), GET /api/me/claims, GET /api/claims/{kode},
+   POST /api/claims/{kode}/approve | /reject | /cancel. Field sensitif sesuai tabel §1.8
+   (referenceCiriKhusus hanya verifikator & admin).
+   Verifikator: penemu; admin wilayah untuk admin_titip dan saat disputed (>1 klaim terbuka).
+   Paling banyak satu klaim disetujui; klaim lain DITAHAN, lalu ditolak otomatis saat serah terima
+   selesai; bila klaim disetujui dibatalkan, klaim tertahan kembali ke antrian.
+2. Approve → buat conversations (1-1 dengan klaim) + pesan sistem; laporan menunggu_pertemuan; inventory
+   menunggu_pengambilan. Tidak ada endpoint pembuatan percakapan oleh pengguna.
+3. Chat: GET /api/conversations, GET /api/conversations/{id}, GET/POST /api/conversations/{id}/messages
+   (?before=, lampiran purpose=chat), POST /api/conversations/{id}/read. Polling dulu; tulis catatan cara
+   pindah ke SSE/WebSocket. POST pesan ke percakapan selesai/ditutup = 409.
+4. Serah terima: POST /api/conversations/{id}/handovers, GET /api/handovers/{kode},
+   POST /api/handovers/{kode}/accept | /reject (opsional proposeNew), GET /api/me/handovers.
+5. QR: GET /api/handovers/{kode}/qr hanya PEMILIK, token acak ≥128 bit, disimpan hash, berlaku 30 menit,
+   dirotasi tiap kali dibuka. POST /api/handovers/scan oleh PENEMU atau ADMIN wilayah → 422
+   invalid|expired|used|wrong_transaction, 403 bukan pihak berwenang. Sukses: serah terima, klaim, laporan
+   found (+ lost tertaut) selesai, inventory sudah_diambil, pesan sistem, KUNCI hanya percakapan itu,
+   klaim terbuka lain ditolak otomatis + notifikasi. POST /api/handovers/{kode}/rating (pemilik).
+6. Cadangan admin: POST /api/admin/inventory/{kode}/retrieval (method admin_manual, klaim disetujui wajib).
+7. Notifikasi untuk setiap langkah (claim, chat, appointment, handover).
 
-Uji semua, lalu rapikan docs/api-contract.md agar sesuai implementasi akhir.
+Uji end-to-end: laporan → verifikasi → klaim → approve → chat → jadwal → accept → QR → scan → chat terkunci
+(409), QR dipakai ulang/kedaluwarsa/salah pemindai, klaim ganda → disputed → hanya admin yang memutuskan,
+klaim tertahan ditolak setelah serah terima, ciri khusus tidak bocor ke pengklaim.
+
+Selesai = typecheck + build + test:api lulus. Jangan commit — tampilkan file yang berubah + saran pesan commit, lalu berhenti.
+```
+
+---
+
+## Prompt 5 — Admin: laporan, barang titipan, inventory, akun, kategori, dashboard, analitik, log
+
+```
+Sumber kebenaran: docs/api-contract.md §9 & docs/backend-design.md §5.2, §5.4, §5.5.
+Semua mutasi admin: cek canManage (wilayah lokasi_penugasan, super admin bebas) + admin_activity_logs.
+
+1. Laporan: GET /api/admin/reports (filter type, q nama/kode, categoryId, colorCode, locationId, status,
+   source, scope), GET /api/admin/reports/{kode} (versi admin), PATCH /api/admin/reports/{kode}
+   (transisi divalidasi, membuka status final wajib statusReason). verify/reject sudah ada sejak Prompt 2.
+2. POST /api/admin/reports dengan source = user (reporterNimNip wajib, created_by_id = admin) |
+   admin_titip (SATU transaksi DB: laporan found tersimpan_lnf + inventory tersimpan + riwayat).
+3. Inventory: GET/POST /api/admin/inventory, GET/PATCH /api/admin/inventory/{kode} (kondisi, pindah
+   lokasi, status; sudah_diambil hanya lewat serah terima; tidak_aktif wajib alasan; overdue > 90 hari),
+   GET /api/admin/inventory/{kode}/history.
+4. Klaim: GET /api/admin/claims (antrian admin_titip & disputed).
+5. Kategori: GET/POST/PATCH /api/admin/categories (POST/PATCH super admin; tanpa DELETE; Lainnya tidak
+   bisa dinonaktifkan).
+6. Akun: GET /api/admin/users, GET /api/admin/users/{id}, POST /api/admin/users/{id}/status
+   (aktif|ditangguhkan|diblokir, alasan wajib selain aktif, naikkan token_version; status akun admin lain
+   hanya super admin).
+7. GET /api/admin/dashboard (scope mine|all), GET /api/admin/analytics (period, from/to, locationId;
+   semua indikator README 6.4 dari data nyata), GET /api/admin/analytics/export → 501 sampai diimplementasi.
+8. GET /api/admin/activity-logs, GET/PATCH /api/admin/flags.
+
+Uji semua termasuk batas wilayah, lalu rapikan docs/api-contract.md agar sesuai implementasi akhir.
 Selesai = typecheck + build + test:api lulus. Jangan commit — tampilkan file yang berubah + saran pesan commit, lalu berhenti.
 ```
 
@@ -232,8 +254,7 @@ saya commit manual lalu bilang "lanjut". Jangan commit/push sendiri.
 ## Tabel status acuan
 
 > Diselaraskan dengan `docs/backend-design.md` §4 (sumber kebenaran). Kode disimpan di DB; label dikirim
-> backend sebagai `statusLabel`. Selisih nama endpoint/aturan di teks Prompt 1–5 di atas dicatat di
-> `docs/backend-design.md` §6.2 — bila berbeda, ikuti `backend-design.md` dan `api-contract.md`.
+> backend sebagai `statusLabel`. Bila ada perbedaan, ikuti `backend-design.md` dan `api-contract.md`.
 
 | Entitas | Kode | Label FE (`statusLabel`) |
 |---|---|---|

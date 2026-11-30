@@ -1,6 +1,7 @@
 # TemuUNAIR — Kontrak API
 
-> Status: **v1.1** (diimplementasikan bertahap — Prompt 1: auth & profil). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
+> Status: **v1.2** (diimplementasikan bertahap — Prompt 1: auth & profil; Prompt 2: meta, berkas, laporan, simpanan,
+> notifikasi, verifikasi/tolak admin). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
 > Field objek respons disamakan dengan `lib/app/models.dart` (camelCase) agar `fromJson` di Flutter
 > memetakan 1:1; field tambahan diberi tanda **(+)**.
 
@@ -323,7 +324,7 @@ Field lain (`name`, `nimNip`, `role`, `faculty`, `studyProgram`, `lokasiPenugasa
   "data": {
     "categories": [ { "id": 1, "slug": "elektronik", "name": "Elektronik" } ],
     "colors": [ { "code": "hitam", "label": "Hitam" }, { "code": "putih", "label": "Putih" }, { "code": "lainnya", "label": "Lainnya" } ],
-    "locations": [ { "id": 3, "name": "Perpustakaan Kampus B", "path": "Kampus B › Perpustakaan Kampus B", "kind": "gedung" } ],
+    "locations": [ { "id": 4, "parentId": 2, "name": "Perpustakaan Kampus B", "path": "Kampus B › Perpustakaan Kampus B", "kind": "gedung", "isMeetingPoint": false, "isStorage": false } ],
     "meetingPoints": [ { "id": 11, "name": "Pos Satpam Kampus B" }, { "id": 12, "name": "Lobby Perpustakaan" }, { "id": 13, "name": "Kantor Lost & Found" } ],
     "conditions": [ { "code": "baik", "label": "Baik" }, { "code": "rusak_ringan", "label": "Rusak ringan" }, { "code": "rusak_berat", "label": "Rusak berat" } ],
     "suggestedKeywords": ["Elektronik", "Dompet", "Kunci", "Dokumen", "Botol minum"],
@@ -332,6 +333,7 @@ Field lain (`name`, `nimNip`, `role`, `faculty`, `studyProgram`, `lokasiPenugasa
   }
 }
 ```
+Juga dikirim: `sources` (kode → label sumber laporan) dan `statusLabels.account`, `statusLabels.matchBand`.
 Hanya kategori `active`. Daftar warna lengkap: backend-design §4.7.
 
 ### `POST /uploads` — user (`/api/uploads`)
@@ -345,7 +347,11 @@ Visibilitas ditentukan server: `report`/`avatar` → `public`; `claim_proof`/`ch
 
 ### `GET /uploads/{fileKey}` (di luar `/api`)
 - `public` → 200 berkas, tanpa auth, `Cache-Control: public, max-age=86400`.
-- `private` → wajib Bearer; diizinkan untuk pengunggah, pihak klaim/percakapan terkait, dan admin.
+- `private` → wajib Bearer; diizinkan untuk pengunggah, pihak klaim/percakapan terkait, dan admin
+  (`Cache-Control: private, no-store`).
+- Semua respons berkas: `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'`.
+- Tipe berkas saat unggah ditentukan dari **magic bytes** (JPEG `FF D8 FF`, PNG `89 50 4E 47…`, WebP `RIFF….WEBP`),
+  bukan dari nama/Content-Type kiriman klien.
   Selain itu **404** (tidak membocorkan keberadaan berkas).
 - `fileKey` divalidasi ketat (`^[a-f0-9]{16,64}\.(jpg|png|webp)$`) untuk mencegah path traversal.
 
@@ -433,6 +439,7 @@ Subset field `POST /reports` (kecuali `type`). 403 bukan pelapor · 409 status t
 
 ### `POST /reports/{kode}/flags` — user
 `{ "reason": "Foto tidak sesuai dengan deskripsi" }` (10–1000). 201 `{ "data": { "id": 5, "status": "baru" } }`.
+409 bila penonton masih punya flag `baru` untuk laporan yang sama; 404 bila laporan tidak terlihat.
 
 ### `GET /me/reports` — user → query `type` (`all`/`lost`/`found`), `status`. List `Report` termasuk non-publik.
 
@@ -651,6 +658,8 @@ membuka kembali status final wajib `statusReason`. Memindah `locationId` ke luar
 
 ### `POST /admin/reports/{kode}/reject` — admin*
 `{ "reason": "Foto tidak menunjukkan barang yang dilaporkan." }` (5–500). 200 `ReportDetail` (`ditolak`).
+Boleh dari status `menunggu_verifikasi`, `aktif`, `menunggu_klaim`, `potensi_cocok`, `proses_verifikasi`
+(selain itu 409). Klaim `menunggu_verifikasi` pada laporan itu ikut `dibatalkan` + notifikasi ke pengklaim.
 
 ### Inventory
 | Method | Path | Auth | Keterangan |

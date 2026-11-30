@@ -1,5 +1,9 @@
-import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import { Pool, types, type PoolClient, type QueryResultRow } from "pg";
 import { env } from "./env";
+
+// DATE (oid 1082) dibiarkan sebagai string 'YYYY-MM-DD' — default pg mengubahnya ke Date
+// pada zona waktu lokal server sehingga tanggal bisa bergeser.
+types.setTypeParser(1082, (value: string) => value);
 
 // Satu pool per proses. Di `next dev` modul bisa dimuat ulang, jadi simpan di globalThis.
 const globalForPg = globalThis as unknown as { __temuPool?: Pool };

@@ -11,6 +11,7 @@ out/
 # berkas unggahan (bukan bagian repo)
 storage/uploads/*
 !storage/uploads/.gitkeep
+storage/test-uploads/
 
 npm-debug.log*
 coverage/

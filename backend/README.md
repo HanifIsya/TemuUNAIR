@@ -67,9 +67,18 @@ Vitest + `fetch` terhadap server sungguhan:
 2. Menjalankan `next start` di port 3999 (`TEST_PORT`) dengan database uji — karena itu `npm run build` harus jalan dulu.
    Bila server sudah berjalan, set `TEST_BASE_URL` (server itu harus memakai database uji).
 
-Cakupan saat ini (Prompt 1): login sukses/gagal/validasi/akun ditangguhkan, portal admin, role dari DB (bukan dari
-token/UI), token rusak/kedaluwarsa/salah tanda tangan → 401, user ke endpoint admin → 403, profil (`/api/me`),
-logout membatalkan semua sesi, CORS.
+Cakupan saat ini:
+
+- `auth.test.ts` (Prompt 1): login sukses/gagal/validasi/akun ditangguhkan, portal admin, role dari DB (bukan dari
+  token/UI), token rusak/kedaluwarsa/salah tanda tangan → 401, user ke endpoint admin → 403, profil (`/api/me`),
+  logout membatalkan semua sesi, CORS.
+- `reports.test.ts` (Prompt 2): buat laporan lost/found (found tanpa foto/ciri khusus/kondisi → 422), laporan baru
+  tidak publik sebelum diverifikasi, verifikasi/tolak admin + batas wilayah (403) + super admin, privasi ciri khusus
+  & nama publik "Dimas A." (detail, list, pencarian), filter/paginasi, edit/batal sesuai status, riwayat status, flag.
+- `uploads.test.ts` (Prompt 2): magic bytes (JPEG/PNG/WebP, teks berekstensi .png ditolak), batas 5 MB, berkas private
+  hanya pengunggah/admin (lainnya 404), path traversal → 404, autofill `available:false`.
+- `profile-saved-notifications.test.ts` (Prompt 2): `/api/meta`, `/api/me/summary`, `/api/me/settings`, simpanan
+  idempoten, notifikasi (list, filter, unread-count, read, read-all).
 
 ## Struktur
 
@@ -79,8 +88,11 @@ backend/
 ├── scripts/              # migrate.ts, seed.ts (+ lib/ dipakai juga oleh test)
 ├── src/
 │   ├── middleware.ts     # CORS (CORS_ORIGINS)
-│   ├── lib/              # env, db, http (respons/error/zod), auth (JWT, requireUser/Admin), status, users
-│   └── app/api/          # route handlers
+│   ├── lib/              # env, db, http (respons/error/zod), auth (JWT, requireUser/Admin), status, users,
+│   │                     # reports (query/serializer/privasi/status), storage (StorageDriver), uploads,
+│   │                     # locations (wilayah admin), notifications, activity (log admin), hooks
+│   ├── app/api/          # route handlers /api/*
+│   └── app/uploads/      # GET /uploads/{fileKey} (berkas dari StorageDriver)
 ├── storage/uploads/      # berkas unggahan (tidak di-commit)
 └── tests/api/            # uji end-to-end
 ```

@@ -605,20 +605,6 @@ Kategori dan konfigurasi matching hanya boleh diubah **super admin**; status aku
 | 13 | Kategori & `match_config` = super admin; status akun pengguna = semua admin. |
 | 14 | Klaim hanya untuk laporan found; penemu yang melihat laporan lost orang lain diarahkan membuat laporan found (prefill). Untuk laporan found `source=user` yang barangnya dititipkan ke kantor (punya inventory), verifikator tetap penemu; admin wilayah boleh memindai QR saat pengambilan. |
 
-### 6.2 Selisih dengan `docs/prompts-backend.md`
-
-Tabel status acuan di `prompts-backend.md` sudah diselaraskan dengan §4 dokumen ini. Teks prompt
-berikutnya masih memakai nama lama di beberapa tempat; **yang berlaku adalah dokumen ini dan
-`api-contract.md`**:
-
-| Prompt | Teks di prompts-backend.md | Yang berlaku |
-|---|---|---|
-| 1 | `PATCH /api/auth/me` | `PATCH /api/me` (+ `GET /api/me`); `GET /api/auth/me` tetap ada |
-| 2 | `/api/reports/mine`, `/api/search`, `/api/home`, `/api/saved/:kode`, `GET /api/categories`, `PATCH /api/notifications/...` | `/api/me/reports`, `GET /api/reports?q=…`, `/api/reports/recommendations`, `/api/me/saved/{kode}`, `GET /api/meta`, `POST /api/notifications/...` |
-| 3 | band `high/review/low`; autofill 503 bila AI kosong; `/api/admin/matching` | band `tinggi/tinjau/rendah`; 200 `available:false`; `/api/admin/matches` |
-| 4 | klaim `request_more`/`perlu_bukti`, status `sengketa`, "disetujui otomatis menolak klaim lain", percakapan per kandidat | tanpa `perlu_bukti`; sengketa = flag `disputed`; klaim lain **ditahan** lalu ditolak otomatis saat serah terima selesai (§4.2); percakapan per klaim disetujui |
-| 5 | `source = user_reported \| dititipkan_admin`; akun `suspended/blocked` | `user \| admin_titip`; `ditangguhkan/diblokir` |
-
 ---
 
 ## 7. TODO integrasi FE (untuk Prompt 6)

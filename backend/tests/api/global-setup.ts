@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { TestProject } from "vitest/node";
 import { ensureDatabase, runMigrations } from "../../scripts/lib/migrate";
@@ -52,9 +52,12 @@ export default async function setup(project: TestProject) {
   if (!jwtSecret) throw new Error("JWT_SECRET belum diset.");
 
   const dbUrl = testDatabaseUrl();
+  // Berkas uji dipisah dari storage pengembangan dan dibersihkan setiap run.
+  const storageDir = path.resolve("storage/test-uploads");
+  rmSync(storageDir, { recursive: true, force: true });
   await ensureDatabase(dbUrl);
   await runMigrations(dbUrl);
-  await runSeed(dbUrl);
+  await runSeed(dbUrl, { storageDir });
 
   let baseUrl = process.env.TEST_BASE_URL?.replace(/\/+$/, "");
   let child: ChildProcess | null = null;
@@ -71,6 +74,7 @@ export default async function setup(project: TestProject) {
         NODE_ENV: "production",
         DATABASE_URL: dbUrl,
         CORS_ORIGINS: TEST_CORS_ORIGIN,
+        STORAGE_DIR: storageDir,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

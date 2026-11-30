@@ -105,3 +105,15 @@ export function accountBlockedMessage(status: string): string {
     ? "Akun diblokir. Hubungi petugas Lost & Found."
     : "Akun ditangguhkan. Hubungi petugas Lost & Found.";
 }
+
+/**
+ * Auth opsional: kembalikan user bila Bearer valid & akun aktif, selain itu null (tidak melempar).
+ * Dipakai untuk berkas private yang harus menjawab 404 (bukan 401) kepada pihak tak berwenang.
+ */
+export async function optionalUser(req: NextRequest): Promise<UserRow | null> {
+  try {
+    return await requireUser(req);
+  } catch {
+    return null;
+  }
+}
