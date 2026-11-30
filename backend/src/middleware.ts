@@ -36,6 +36,7 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   matcher: ["/api/:path*", "/uploads/:path*"],
-  // Runtime Node agar CORS_ORIGINS dibaca saat runtime (bukan di-inline saat build).
-  runtime: "nodejs",
+  // Runtime default (edge): middleware tidak menyentuh body request. Runtime "nodejs" sempat dipakai,
+  // tetapi Next meng-clone body di middleware Node dan pada upload multipart besar (~5 MB) body yang
+  // sampai ke route handler kadang kosong/terpotong. CORS_ORIGINS tetap dibaca saat runtime.
 };

@@ -1,13 +1,16 @@
 import { copyFile, mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
+import { recomputeAllMatches } from "../../src/lib/matching/engine";
 import { hashPassword } from "../../src/lib/password";
 
 /**
  * Data demo meniru lib/app/seed.dart, disesuaikan dengan aturan desain:
  * - inventory hanya untuk laporan found  → INV-082 ditautkan ke laporan temuan baru TMU-2459;
  * - percakapan hanya lahir dari klaim yang disetujui → tiap percakapan (dimas/rani/satria) punya klaim;
- * - percakapan "rani" membahas tumbler temuan Maysha (TMU-2475) yang diklaim Rani (laporan hilang TMU-2474).
+ * - percakapan "rani" membahas tumbler temuan Maysha (TMU-2475) yang diklaim Rani (laporan hilang TMU-2474);
+ * - laporan hilang AirPods milik Maysha (TMU-2480) ditambahkan sebagai pasangan TMU-2481 (notifikasi FE "95%");
+ * - skor match TIDAK ditulis manual: dihitung mesin matching (recomputeAllMatches) setelah data dimasukkan.
  * Semua waktu relatif terhadap hari ini (WIB) supaya label "Hari ini/Kemarin" di FE tetap masuk akal.
  *
  * PERINGATAN: seed MENGHAPUS seluruh data (TRUNCATE) sebelum mengisi ulang.
@@ -329,6 +332,23 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
     };
 
     await addReport({
+      kode: "TMU-2480",
+      type: "lost",
+      reporter: "maysha",
+      name: "AirPods Pro",
+      category: "elektronik",
+      color: "putih",
+      location: "Perpustakaan Kampus B",
+      locationText: "Ruang baca lantai 2",
+      day: 0,
+      time: "08:00",
+      description: "AirPods Pro putih beserta case-nya tertinggal di meja baca.",
+      ciri: "Ukiran kecil huruf M di bagian bawah casing.",
+      image: "earbuds",
+      status: "menunggu_pertemuan",
+      verified: true,
+    });
+    await addReport({
       kode: "TMU-2481",
       type: "found",
       reporter: "dimas",
@@ -499,37 +519,6 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
 
     // -- Matching -------------------------------------------------------------
     await c.query("INSERT INTO match_config (id, updated_by_id) VALUES (1, $1)", [usr.superAdmin]);
-    const addMatch = async (lost: string, found: string, score: number, components: object, same: string[], diff: string[]) =>
-      id(
-        `INSERT INTO matches (lost_report_id, found_report_id, score, components, matched_attributes,
-                              different_attributes, band, status, notified)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'baru', true) RETURNING id`,
-        [
-          rep[lost],
-          rep[found],
-          score,
-          JSON.stringify(components),
-          JSON.stringify(same),
-          JSON.stringify(diff),
-          score >= 85 ? "tinggi" : score >= 75 ? "tinjau" : "rendah",
-        ],
-      );
-    await addMatch(
-      "TMU-2458",
-      "TMU-2459",
-      91,
-      { semantic: null, attribute: 1, visual: null, location: 1, time: 0.85 },
-      ["kategori", "warna", "lokasi"],
-      ["waktu"],
-    );
-    const matchTumbler = await addMatch(
-      "TMU-2474",
-      "TMU-2475",
-      87,
-      { semantic: null, attribute: 1, visual: null, location: 1, time: 0.6 },
-      ["kategori", "warna", "lokasi"],
-      ["waktu"],
-    );
 
     // -- Klaim (semua sudah disetujui → percakapan ada) ------------------------
     const addClaim = async (
@@ -540,19 +529,18 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
       proof: string,
       answer: string,
       day: number,
-      extra: { lost?: string; match?: string } = {},
+      extra: { lost?: string } = {},
     ) =>
       id(
         `INSERT INTO claims (kode, found_report_id, lost_report_id, claimant_id, holder_id, match_id, proof_text,
                              ciri_answer, status, reviewed_by_id, review_note, reviewed_at, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'disetujui',$5,'Ciri cocok dengan laporan.',$9,$10) RETURNING id`,
+         VALUES ($1,$2,$3,$4,$5,NULL,$6,$7,'disetujui',$5,'Ciri cocok dengan laporan.',$8,$9) RETURNING id`,
         [
           kode,
           rep[found],
           extra.lost ? rep[extra.lost] : null,
           usr[claimant],
           usr[holder],
-          extra.match ?? null,
           proof,
           answer,
           wibAt(day, "10:20"),
@@ -567,6 +555,7 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
       "AirPods saya tertinggal di perpustakaan lantai 2 tadi pagi saat belajar.",
       "Ada ukiran kecil “M” di bagian bawah casing.",
       0,
+      { lost: "TMU-2480" },
     );
     const claimRani = await addClaim(
       "KLM-0002",
@@ -576,7 +565,7 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
       "Tumbler saya hilang di area FST setelah kuliah siang.",
       "Ada stiker berbentuk awan di bagian bawah.",
       -1,
-      { lost: "TMU-2474", match: matchTumbler },
+      { lost: "TMU-2474" },
     );
     const claimSatria = await addClaim(
       "KLM-0003",
@@ -679,6 +668,22 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
       [claimSatria, convSatria, rep["TMU-2449"], inv["INV-088"], usr.maysha, usr.satria, wibAt(1, "14:00"), loc["Lobby FISIP"]],
     );
 
+    // -- Matching: dihitung mesin, bukan angka manual -------------------------
+    // notify:false → pasangan yang memenuhi syarat ditandai sudah dinotifikasi (notifikasi demo ditulis di bawah).
+    const matching = await recomputeAllMatches(c, { notify: false });
+    const scoreOf = async (lost: string, found: string): Promise<{ id: string; score: number } | null> => {
+      const res = await c.query<{ id: string; score: number }>(
+        "SELECT id, score FROM matches WHERE lost_report_id = $1 AND found_report_id = $2",
+        [rep[lost], rep[found]],
+      );
+      return res.rows[0] ?? null;
+    };
+    const mAirpods = await scoreOf("TMU-2480", "TMU-2481");
+    const mTumbler = await scoreOf("TMU-2474", "TMU-2475");
+    const mBackpack = await scoreOf("TMU-2458", "TMU-2459");
+    await c.query("UPDATE claims SET match_id = $1 WHERE kode = 'KLM-0001'", [mAirpods?.id ?? null]);
+    await c.query("UPDATE claims SET match_id = $1 WHERE kode = 'KLM-0002'", [mTumbler?.id ?? null]);
+
     // -- Notifikasi (seedNotifications) ---------------------------------------
     const notif = async (user: string, type: string, title: string, body: string, link: object, read: boolean, at: Date) =>
       c.query(
@@ -686,7 +691,12 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [usr[user], type, title, body, JSON.stringify(link), read ? at : null, at],
       );
-    await notif("maysha", "match", "Kecocokan baru 91%", "Tas Ransel Navy cocok dengan laporanmu.", { route: "item", refId: "TMU-2459" }, false, wibAt(-3, "09:00"));
+    if (mAirpods) {
+      await notif("maysha", "match", `Kecocokan baru ${mAirpods.score}%`, "AirPods Pro Gen 2 cocok dengan laporanmu.", { route: "item", refId: "TMU-2481" }, false, wibAt(0, "09:50"));
+    }
+    if (mBackpack) {
+      await notif("maysha", "match", `Kecocokan baru ${mBackpack.score}%`, "Tas Ransel Navy cocok dengan laporanmu.", { route: "item", refId: "TMU-2459" }, false, wibAt(-3, "09:00"));
+    }
     await notif("maysha", "chat", "Pesan dari Dimas", "Kita bisa atur serah terima.", { route: "chat-room", refId: convDimas }, false, wibAt(0, "10:28"));
     await notif("maysha", "appointment", "Jadwal disetujui", "Serah terima KTM dijadwalkan besok pukul 14.00 di Lobby FISIP.", { route: "appointment", refId: "TRX-UNAIR-90242" }, true, wibAt(-3, "09:20"));
     await notif("dimas", "claim", "Klaim disetujui", "Klaim AirPods Pro Gen 2 telah kamu setujui. Atur serah terima di chat.", { route: "chat-room", refId: convDimas }, true, wibAt(0, "10:20"));
@@ -717,7 +727,9 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
     await c.query("COMMIT");
     log(
       `Seed selesai: ${Object.keys(usr).length} akun, ${Object.keys(rep).length} laporan, ` +
-        `${Object.keys(inv).length} inventory, 3 klaim, 3 percakapan, 2 serah terima.`,
+        `${Object.keys(inv).length} inventory, 3 klaim, 3 percakapan, 2 serah terima, ` +
+        `${matching.matches} match (AirPods ${mAirpods?.score ?? "-"}%, tumbler ${mTumbler?.score ?? "-"}%, ` +
+        `tas ${mBackpack?.score ?? "-"}%).`,
     );
   } catch (err) {
     await c.query("ROLLBACK").catch(() => {});

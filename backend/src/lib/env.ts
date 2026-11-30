@@ -6,6 +6,7 @@ const EnvSchema = z.object({
   CORS_ORIGINS: z.string().default(""),
   APP_URL: z.string().default("http://localhost:3000"),
   AI_SERVICE_URL: z.string().default(""),
+  AI_SERVICE_TOKEN: z.string().default(""),
 });
 
 export type Env = z.infer<typeof EnvSchema> & { corsOrigins: string[] };

@@ -30,9 +30,11 @@ npm run dev                          # http://localhost:3000
 | `npm run db:migrate` | Terapkan migrasi baru (tercatat di tabel `schema_migrations`) |
 | `npm run db:seed` | Isi ulang data demo (destruktif) |
 | `npm run db:reset` | Migrasi + seed |
+| `npm run test:unit` | Unit test fungsi murni (matching), tanpa server/DB |
 | `npm run test:api` | Uji end-to-end via HTTP (lihat di bawah) |
+| `npm run matches:recompute` | Hitung ulang semua match dengan `match_config` saat ini (tanpa notifikasi; `-- --notify` untuk mengirim) |
 
-Urutan wajib sebelum menyatakan fitur selesai: `npm run typecheck && npm run build && npm run test:api`.
+Urutan wajib sebelum menyatakan fitur selesai: `npm run typecheck && npm run build && npm run test:unit && npm run test:api`.
 
 ## Akun demo (hasil `db:seed`)
 
@@ -55,6 +57,11 @@ INV-082, INV-079; percakapan dengan Dimas/Rani/Satria; notifikasi), dengan penye
   ditambah laporan temuan **TMU-2475** milik Maysha), KLM-0003 (KTM, Maysha↔Satria).
 - Serah terima TRX-UNAIR-90241 (menunggu konfirmasi) dan TRX-UNAIR-90242 (terjadwal besok 14.00 di Lobby FISIP).
 - TMU-2490 (menunggu verifikasi) untuk demo verifikasi admin.
+- Laporan hilang **TMU-2480** (AirPods Pro, milik Maysha) ditambahkan sebagai pasangan TMU-2481, sesuai notifikasi FE
+  "AirPods Pro Gen 2 cocok dengan laporanmu"; KLM-0001 menautkannya.
+- **Skor match tidak ditulis manual** — seed menjalankan mesin matching setelah data masuk. Hasil saat ini
+  (leksikal, tanpa AI): AirPods TMU-2480↔2481 **93%** (FE: 95%), tumbler TMU-2474↔2475 **94%** (FE: 87%),
+  tas TMU-2458↔2459 **95%** (FE: 91%). Notifikasi seed "Kecocokan baru …%" memakai angka hasil hitung.
 - Waktu dibuat relatif terhadap hari seed dijalankan (WIB).
 - Gambar demo disalin dari `../assets/images` ke `storage/uploads`.
 
@@ -77,6 +84,14 @@ Cakupan saat ini:
   & nama publik "Dimas A." (detail, list, pencarian), filter/paginasi, edit/batal sesuai status, riwayat status, flag.
 - `uploads.test.ts` (Prompt 2): magic bytes (JPEG/PNG/WebP, teks berekstensi .png ditolak), batas 5 MB, berkas private
   hanya pengunggah/admin (lainnya 404), path traversal → 404, autofill `available:false`.
+- `matching.test.ts` (Prompt 3): match terbentuk saat pasangan dibuat, visibilitas sebelum/sesudah verifikasi,
+  notifikasi sekali per pasangan, status potensi_cocok ⇄ aktif/menunggu_klaim, laporan dibatalkan → match diabaikan,
+  detail match tanpa ciri khusus, skor & rekomendasi & `sort=score`, match-config (403/422, bobot & ambang), PATCH
+  admin dengan batas wilayah.
+- `tests/unit/score.test.ts` (`test:unit`): leksikal (contoh README "Dompet hitam" ↔ "Black wallet" ↔ "Tempat kartu
+  warna gelap"), warna, lokasi, waktu, normalisasi bobot, band, embedding, ciri khusus bukan input.
+- `tests/unit/ai.test.ts` (`test:unit`): AiService terhadap server tiruan — respons valid, token Bearer, respons tidak
+  sesuai kontrak / HTTP 500 / timeout 5 detik → `null` (fallback).
 - `profile-saved-notifications.test.ts` (Prompt 2): `/api/meta`, `/api/me/summary`, `/api/me/settings`, simpanan
   idempoten, notifikasi (list, filter, unread-count, read, read-all).
 
@@ -90,11 +105,13 @@ backend/
 │   ├── middleware.ts     # CORS (CORS_ORIGINS)
 │   ├── lib/              # env, db, http (respons/error/zod), auth (JWT, requireUser/Admin), status, users,
 │   │                     # reports (query/serializer/privasi/status), storage (StorageDriver), uploads,
-│   │                     # locations (wilayah admin), notifications, activity (log admin), hooks
+│   │                     # locations (wilayah admin), notifications, activity (log admin), hooks,
+│   │                     # ai (AiService), matching/ (score.ts murni, lexical.ts, engine.ts DB, dto.ts)
 │   ├── app/api/          # route handlers /api/*
 │   └── app/uploads/      # GET /uploads/{fileKey} (berkas dari StorageDriver)
 ├── storage/uploads/      # berkas unggahan (tidak di-commit)
-└── tests/api/            # uji end-to-end
+├── tests/api/            # uji end-to-end (test:api)
+└── tests/unit/           # unit test fungsi murni (test:unit)
 ```
 
 ## Konvensi

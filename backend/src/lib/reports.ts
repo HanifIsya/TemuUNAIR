@@ -94,8 +94,27 @@ export interface ReportRow {
   inventory_kode: string | null;
   inventory_location_id: string | null;
   is_saved: boolean;
+  match_score: number | null;
   total_count?: string;
 }
+
+/**
+ * Skor match tertinggi yang RELEVAN bagi penonton ($1), null bila tidak ada yang ≥ minScore:
+ *  - laporan milik penonton: match dengan laporan lawan yang sudah terverifikasi;
+ *  - laporan orang lain: match dengan laporan milik penonton sendiri;
+ *  - admin: match apa pun.
+ * Match `diabaikan` dan laporan lawan yang final tidak dihitung.
+ */
+const MATCH_SCORE_SQL = `(
+  SELECT max(m.score)::int FROM matches m
+    JOIN reports o ON o.id = CASE WHEN m.lost_report_id = r.id THEN m.found_report_id ELSE m.lost_report_id END
+   WHERE (m.lost_report_id = r.id OR m.found_report_id = r.id)
+     AND m.status <> 'diabaikan'
+     AND m.score >= (SELECT min_score FROM match_config WHERE id = 1)
+     AND o.status NOT IN ('selesai', 'ditolak', 'dibatalkan')
+     AND (   (r.reporter_id = $1 AND o.status <> 'menunggu_verifikasi')
+          OR (o.reporter_id = $1 AND r.reporter_id <> $1)
+          OR EXISTS (SELECT 1 FROM users ua WHERE ua.id = $1 AND ua.role = 'admin')))`;
 
 /**
  * SELECT laporan + data join. `$1` selalu id penonton (untuk is_saved).
@@ -114,7 +133,8 @@ export const REPORT_SELECT = `
          up.file_key AS image_key,
          inv.kode AS inventory_kode,
          inv.location_id AS inventory_location_id,
-         EXISTS (SELECT 1 FROM saved_items s WHERE s.report_id = r.id AND s.user_id = $1) AS is_saved
+         EXISTS (SELECT 1 FROM saved_items s WHERE s.report_id = r.id AND s.user_id = $1) AS is_saved,
+         ${MATCH_SCORE_SQL} AS match_score
     FROM reports r
     JOIN categories c ON c.id = r.category_id
     JOIN locations  l ON l.id = r.location_id
@@ -136,6 +156,13 @@ export async function findReportByKode(
     [viewer.id, kode],
     client,
   );
+}
+
+/** Ambil beberapa laporan berdasarkan id internal (tanpa cek visibilitas). */
+export async function findReportsByIds(ids: string[], viewer: UserRow, client?: Queryable): Promise<Map<string, ReportRow>> {
+  if (ids.length === 0) return new Map();
+  const rows = await query<ReportRow>(`${REPORT_SELECT} WHERE r.id = ANY($2::bigint[])`, [viewer.id, ids], client);
+  return new Map(rows.map((r) => [r.id, r]));
 }
 
 /** Laporan boleh dilihat: status publik, atau penonton = pelapor, atau admin. */
@@ -186,7 +213,7 @@ export function toReportDto(r: ReportRow, viewer: UserRow) {
     description: r.description,
     status: r.status,
     statusLabel: labelOf(REPORT_STATUS, r.status),
-    score: null as number | null, // diisi matching (Prompt 3)
+    score: r.match_score ?? null,
     image: fileUrl(r.image_key),
     owner: ownerName(r, viewer),
     source: r.source,

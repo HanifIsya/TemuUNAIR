@@ -1,7 +1,7 @@
 # TemuUNAIR — Kontrak API
 
-> Status: **v1.2** (diimplementasikan bertahap — Prompt 1: auth & profil; Prompt 2: meta, berkas, laporan, simpanan,
-> notifikasi, verifikasi/tolak admin). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
+> Status: **v1.3** (diimplementasikan bertahap — Prompt 1: auth & profil; Prompt 2: meta, berkas, laporan, simpanan,
+> notifikasi, verifikasi/tolak admin; Prompt 3: matching, rekomendasi, admin matching, AiService). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
 > Field objek respons disamakan dengan `lib/app/models.dart` (camelCase) agar `fromJson` di Flutter
 > memetakan 1:1; field tambahan diberi tanda **(+)**.
 
@@ -63,7 +63,7 @@ dengan `canManage` atas entitas (wilayah atau super admin) · `super` = super ad
 |---|---|
 | `color` | Label warna; bila `colorCode = "lainnya"` berisi teks `colorOther`. |
 | `date` | `d MMM yyyy, HH.mm` WIB (tanpa jam bila `occurredTime` null). |
-| `score` | Skor match tertinggi yang relevan bagi penonton; `null` bila tidak ada ≥ `min_score`. |
+| `score` | Skor match tertinggi (≥ `minScore`, match tidak `diabaikan`, laporan lawan belum final) yang **relevan bagi penonton**: laporan milik sendiri → match dengan laporan lawan yang sudah terverifikasi; laporan orang lain → match dengan laporan milik penonton; admin → match apa pun. Selain itu `null`. |
 | `owner` | Nama tampilan pelapor: nama depan + inisial. `admin_titip` → `"Admin L&F"`. Admin melihat nama lengkap. |
 | `source` | `user` \| `admin_titip`. |
 | `adminNotes` | Hanya terisi untuk admin. |
@@ -180,15 +180,28 @@ Selalu dari sudut pandang penonton (field nama = lawan bicara).
 {
   "id": 41, "score": 92, "band": "tinggi", "bandLabel": "Potensi kecocokan tinggi",
   "status": "baru", "statusLabel": "Baru",
-  "components": { "semantic": 0.94, "attribute": 0.9, "visual": null, "location": 1.0, "time": 0.8 },
-  "matchedAttributes": ["kategori", "warna", "lokasi"],
+  "components": { "semantic": 0.94, "attribute": 0.9, "visual": null, "location": 1.0, "time": 0.8, "semanticMethod": "lexical" },
+  "matchedAttributes": ["deskripsi", "kategori", "warna", "lokasi"],
   "differentAttributes": ["waktu"],
   "lost": { "...": "Report" }, "found": { "...": "Report" },
   "computedAt": "2025-10-12T02:50:00Z",
   "disclaimer": "Skor kecocokan adalah rekomendasi sistem, bukan bukti kepemilikan."
 }
 ```
-Ciri khusus tidak pernah termasuk dalam atribut yang dibandingkan/ditampilkan.
+Ciri khusus & nomor seri tidak pernah menjadi input skor maupun ditampilkan. `lost`/`found` berbentuk `Report`
+(§1.1) dari sudut pandang penonton.
+
+| Komponen | Cara hitung (rule-v1) |
+|---|---|
+| `semantic` | Cosine embedding teks (nama + deskripsi) dari layanan AI bila **kedua** laporan punya embedding (`semanticMethod: "embedding"`); selain itu kemiripan **leksikal**: tokenisasi, stopword ID/EN, sinonim ID↔EN (dompet=wallet, hitam=black, hp=ponsel, tumbler=botol minum, …) → 0,7 × overlap nama + 0,3 × Dice nama+deskripsi (`semanticMethod: "lexical"`). |
+| `attribute` | 0,6 × kategori sama + 0,4 × warna (sama = 1, serumpun mis. navy~biru = 0,5; `lainnya` dibandingkan lewat `colorOther`). Kondisi diabaikan. |
+| `visual` | Cosine embedding gambar dari layanan AI; `null` bila salah satu tidak punya. |
+| `location` | Sama = 1; satu di dalam yang lain / sesama titik satu gedung = 0,75; beda gedung satu kampus (atau kampus vs titik di dalamnya) = 0,4; beda kampus = 0. |
+| `time` | Temuan > 24 jam sebelum kehilangan = 0; ≤ 24 jam sebelum s.d. tepat sesudah = 1; lalu turun linear sampai 0 pada `dateWindowDays`. |
+
+Skor = Σ bobot × komponen / Σ bobot komponen yang tidak `null` (dibulatkan 0–100). Band: `tinggi` ≥ `highScore`,
+`tinjau` ≥ `minScore`, selain itu `rendah`. Pasangan dengan skor < 40 tidak disimpan.
+`matchedAttributes`/`differentAttributes` memakai label: `deskripsi`, `kategori`, `warna`, `lokasi`, `waktu`, `foto`.
 
 ### 1.8 `Claim`
 
@@ -359,8 +372,15 @@ Visibilitas ditentukan server: `report`/`avatar` → `public`; `claim_proof`/`ch
 ```json
 { "uploadId": 55 }
 ```
-200 `{ "data": { "available": true, "suggestions": { "name": "AirPods Pro Gen 2", "categoryId": 1, "category": "Elektronik", "colorCode": "putih", "attributes": ["casing putih"] }, "confidence": 0.82 } }`
-Bila `AI_SERVICE_URL` kosong: 200 `{ "data": { "available": false, "suggestions": null } }`. Tidak wajib untuk membuat laporan.
+200 bila layanan AI menjawab:
+```json
+{ "data": { "available": true, "suggestions": { "name": "AirPods Pro Gen 2", "categoryId": 1, "category": "Elektronik", "colorCode": "putih", "colorOther": null, "color": "Putih", "attributes": ["casing putih"] }, "confidence": 0.82 } }
+```
+- Kategori dari AI dipetakan ke kategori aktif (nama/slug, tanpa beda huruf besar); tidak dikenal → `categoryId: null`.
+- Warna dipetakan ke kode tetap lewat sinonim (mis. "Black" → `hitam`); tidak dikenal → `colorCode: "lainnya"` + `colorOther`.
+- `AI_SERVICE_URL` kosong, layanan error, respons tidak sesuai kontrak, atau timeout 5 detik → 200
+  `{ "data": { "available": false, "suggestions": null } }`. Tidak pernah berpura-pura; tidak wajib untuk membuat laporan.
+- 404 bila berkas tidak ada/tidak boleh diakses; 422 bila berkas private (auto-fill hanya untuk foto `purpose=report`).
 
 ---
 
@@ -376,11 +396,11 @@ Hanya status publik (bukan `menunggu_verifikasi`/`ditolak`/`dibatalkan`).
 | `categoryId`, `colorCode`, `locationId` | filter (`locationId` mencakup turunannya) |
 | `dateFrom`, `dateTo` | `YYYY-MM-DD` atas `occurredDate` |
 | `status` | kode |
-| `sort` | `recent` (default) \| `score` |
+| `sort` | `recent` (default) \| `score` (skor relevan bagi penonton menurun, `null` di belakang, lalu terbaru) |
 
 200 list `Report`.
 
-### `GET /reports/recommendations` — user → list `Report` lawan dengan match ≥ `min_score`, urut skor.
+### `GET /reports/recommendations` — user → list `Report` milik **orang lain** (terverifikasi, belum final) yang cocok ≥ `minScore` dengan laporan penonton, urut `score` menurun. Paginasi `page`/`limit`.
 
 ### `GET /reports/{kode}` — user
 200 `ReportDetail`. 404 bila tidak publik dan penonton bukan pelapor/admin.
@@ -434,8 +454,14 @@ Subset field `POST /reports` (kecuali `type`). 403 bukan pelapor · 409 status t
 { "data": [ { "from": "menunggu_verifikasi", "fromLabel": "Menunggu Verifikasi", "to": "menunggu_klaim", "toLabel": "Menunggu Klaim", "by": "Admin Putri", "reason": null, "at": "2025-10-12T04:00:00Z" } ] }
 ```
 
-### `GET /reports/{kode}/matches` — pelapor / admin → list `Match` (user: hanya ≥ `min_score`).
-### `GET /matches/{id}` — pelapor salah satu sisi / admin → `Match`.
+### `GET /reports/{kode}/matches` — pelapor / admin
+List `Match` urut skor. **Pelapor** hanya melihat match yang: tidak `diabaikan`, skor ≥ `minScore`, dan laporan
+**lawan** sudah terverifikasi & belum final — laporan miliknya sendiri boleh masih `menunggu_verifikasi`
+(backend-design §5.1). **Admin** melihat semua (query opsional `status=baru|ditinjau|diabaikan`).
+403 bila penonton bukan pelapor/admin; 404 bila laporan tidak terlihat.
+
+### `GET /matches/{id}` — pelapor salah satu sisi / admin → `Match`
+Aturan visibilitas sama dengan di atas; selain itu 404.
 
 ### `POST /reports/{kode}/flags` — user
 `{ "reason": "Foto tidak sesuai dengan deskripsi" }` (10–1000). 201 `{ "data": { "id": 5, "status": "baru" } }`.
@@ -700,16 +726,22 @@ Boleh dari status `menunggu_verifikasi`, `aktif`, `menunggu_klaim`, `potensi_coc
 ### Matching
 | Method | Path | Auth | Body / Query | Respons |
 |---|---|---|---|---|
-| GET | `/admin/matches` | admin | `band`, `status`, `minScore`, `scope` | list `Match` |
-| PATCH | `/admin/matches/{id}` | admin* | `{ "status": "ditinjau" }` | `Match` |
+| GET | `/admin/matches` | admin | `band`, `status`, `minScore`, `scope` (`all` default \| `mine`), `page`, `limit` | list `Match` (terbaru dihitung dulu) |
+| PATCH | `/admin/matches/{id}` | admin* (berwenang atas salah satu laporan) | `{ "status": "baru" \| "ditinjau" \| "diabaikan" }` | `Match`; status turunan kedua laporan dihitung ulang; activity log |
 | GET | `/admin/match-config` | admin | — | `MatchConfig` |
-| PUT | `/admin/match-config` | super | `MatchConfig` tanpa `updated*` | `MatchConfig` |
+| PUT | `/admin/match-config` | super | `MatchConfig` tanpa `updated*` | `MatchConfig` + `recomputed` |
 
 ```json
-{ "minScore": 75, "highScore": 85, "weights": { "semantic": 0.3, "attribute": 0.25, "visual": 0.2, "location": 0.15, "time": 0.1 }, "dateWindowDays": 14, "updatedBy": "Admin Putri", "updatedAt": "2025-10-10T02:00:00Z" }
+{ "minScore": 75, "highScore": 85, "weights": { "semantic": 0.3, "attribute": 0.25, "visual": 0.2, "location": 0.15, "time": 0.1 }, "dateWindowDays": 60, "updatedBy": "Bambang Setiawan", "updatedAt": "2025-10-10T02:00:00Z" }
 ```
-Validasi: `minScore` 50–95 (slider FE), `highScore` > `minScore` & ≤ 100, bobot 0–1, total 1 (±0,001).
-Bobot di atas hanya nilai awal seed, bukan bobot final (README §7.4).
+Validasi: `minScore` 50–95 (slider FE), `highScore` > `minScore` & ≤ 100, bobot 0–1, total 1 (±0,001),
+`dateWindowDays` 1–365. Body PUT harus lengkap (strict). Bobot di atas hanya nilai awal seed, bukan bobot final
+(README §7.4).
+
+Setelah PUT, **semua** match dihitung ulang dalam transaksi yang sama (skor, band, status turunan, notifikasi untuk
+pasangan yang kini memenuhi syarat dan belum pernah dinotifikasi). Respons menambah
+`"recomputed": { "reports": 12, "matches": 30, "notified": 1, "statusChanges": 2 }`.
+CLI setara: `npm run matches:recompute` (tanpa notifikasi; `-- --notify` untuk mengirim).
 
 ### Pengguna
 | Method | Path | Auth | Body / Query | Respons |
@@ -765,7 +797,56 @@ yang klaimnya berasal dari match ≥ `min_score`.
 
 ---
 
-## 10. Ringkasan endpoint
+## 10. Layanan AI eksternal (kontrak untuk tim AI)
+
+Backend memanggil layanan AI (mis. FastAPI dengan YOLO + CLIP) **hanya bila `AI_SERVICE_URL` diisi**.
+Semua panggilan: `POST`, JSON, timeout **5 detik**, header `Authorization: Bearer <AI_SERVICE_TOKEN>` bila token diisi.
+Respons non-2xx, timeout, atau JSON yang tidak sesuai skema di bawah dianggap gagal → backend memakai fallback
+(autofill `available:false`; matching leksikal, `visual: null`). Layanan AI **tidak** pernah menerima ciri khusus
+atau nomor seri.
+
+Gambar dikirim sebagai URL publik backend (`{APP_URL}/uploads/{fileKey}`, visibilitas `public`); layanan AI harus bisa
+mengunduhnya (GET tanpa auth).
+
+### `POST {AI_SERVICE_URL}/autofill`
+Request:
+```json
+{ "imageUrl": "http://localhost:3000/uploads/7f3c9a1e.jpg" }
+```
+Response 200 (semua field opsional/nullable kecuali tipe):
+```json
+{ "name": "AirPods Pro Gen 2", "category": "Elektronik", "color": "white", "attributes": ["casing putih", "earbuds"], "confidence": 0.82 }
+```
+| Field | Tipe | Catatan |
+|---|---|---|
+| `name` | string ≤ 120 \| null | Nama/jenis barang (hasil YOLO/klasifikasi) |
+| `category` | string ≤ 60 \| null | Sebaiknya salah satu nama kategori di `GET /api/meta` (Elektronik, Dokumen, …) |
+| `color` | string ≤ 40 \| null | Bebas (ID/EN); backend memetakan ke kode warna |
+| `attributes` | string[] (≤ 20, masing-masing ≤ 60) | Atribut visual lain |
+| `confidence` | number 0–1 \| null | |
+
+### `POST {AI_SERVICE_URL}/embed`
+Request (minimal salah satu terisi):
+```json
+{ "text": "AirPods Pro. AirPods Pro putih beserta case-nya tertinggal di meja baca.", "imageUrl": "http://localhost:3000/uploads/7f3c9a1e.jpg" }
+```
+Response 200:
+```json
+{ "textEmbedding": [0.012, -0.034, "…"], "imageEmbedding": [0.101, 0.007, "…"], "model": "clip-vit-b32" }
+```
+| Field | Tipe | Catatan |
+|---|---|---|
+| `textEmbedding` | number[] (8–4096) \| null | Embedding teks (mis. CLIP text encoder / sentence embedding multibahasa) |
+| `imageEmbedding` | number[] (8–4096) \| null | Embedding gambar (CLIP image encoder) |
+| `model` | string ≤ 100 | Disimpan di `reports.embedding_model` |
+
+Backend menyimpan embedding di `reports.text_embedding` / `image_embedding` (dipanggil saat laporan dibuat/diubah)
+dan memakai cosine similarity untuk komponen `semantic` (bila kedua laporan punya `textEmbedding`) dan `visual`.
+Untuk perbandingan yang bermakna, kedua embedding pada satu komponen harus berasal dari model yang sama.
+
+---
+
+## 11. Ringkasan endpoint
 
 | # | Method | Path | Auth |
 |---|---|---|---|

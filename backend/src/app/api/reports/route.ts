@@ -28,7 +28,7 @@ const ListQuery = PaginationSchema.extend({
   dateFrom: z.iso.date().optional(),
   dateTo: z.iso.date().optional(),
   status: z.enum(PUBLIC_REPORT_STATUSES as [string, ...string[]]).optional(),
-  // `score` baru bermakna setelah matching (Prompt 3); sementara sama dengan `recent`.
+  // score: skor match tertinggi yang relevan bagi penonton (null di akhir), lalu terbaru.
   sort: z.enum(["recent", "score"]).default("recent"),
 });
 
@@ -77,7 +77,7 @@ export const GET = route(async (req) => {
        ${REPORT_SELECT.replace("SELECT r.*,", "SELECT r.*, count(*) OVER () AS total_count,")}
        WHERE ${where.join(" AND ")}
      ) t
-     ORDER BY t.created_at DESC, t.id DESC
+     ORDER BY ${q.sort === "score" ? "t.match_score DESC NULLS LAST, " : ""}t.created_at DESC, t.id DESC
      LIMIT ${p(q.limit)} OFFSET ${p(offsetOf(q))}`,
     params,
   );

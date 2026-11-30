@@ -1,0 +1,208 @@
+/**
+ * Kemiripan leksikal (pengganti sementara NLP semantic similarity selama layanan AI belum ada).
+ * Tokenisasi → buang stopword ID/EN → normalisasi sinonim ID↔EN ke satu bentuk kanonik.
+ * Fungsi murni, tanpa akses DB.
+ */
+
+/** Frasa multi-kata → token kanonik (dicocokkan sebelum tokenisasi, frasa terpanjang dulu). */
+const PHRASES: Record<string, string> = {
+  "kartu tanda mahasiswa": "ktm",
+  "kartu mahasiswa": "ktm",
+  "student id card": "ktm",
+  "student id": "ktm",
+  "kartu tanda penduduk": "ktp",
+  "id card": "kartu",
+  "tempat kartu": "dompet",
+  "card holder": "dompet",
+  "botol minum": "botol",
+  "tempat minum": "botol",
+  "water bottle": "botol",
+  "telepon genggam": "ponsel",
+  "pengisi daya": "charger",
+  "power bank": "powerbank",
+  "biru dongker": "navy",
+  "biru tua": "navy",
+  "dark blue": "navy",
+  "navy blue": "navy",
+  "merah muda": "pink",
+  "abu abu": "abu",
+  "jam tangan": "arloji", // → "jam" lewat SYNONYMS ("jam" sendiri adalah stopword keterangan waktu)
+};
+
+/** Kata tunggal → token kanonik. */
+const SYNONYMS: Record<string, string> = {
+  // barang
+  wallet: "dompet",
+  purse: "dompet",
+  cardholder: "dompet",
+  hp: "ponsel",
+  handphone: "ponsel",
+  smartphone: "ponsel",
+  phone: "ponsel",
+  cellphone: "ponsel",
+  telepon: "ponsel",
+  tumbler: "botol",
+  tumblr: "botol",
+  termos: "botol",
+  thermos: "botol",
+  bottle: "botol",
+  tas: "tas",
+  bag: "tas",
+  ransel: "tas",
+  backpack: "tas",
+  tote: "tas",
+  key: "kunci",
+  keys: "kunci",
+  card: "kartu",
+  laptop: "laptop",
+  notebook: "laptop",
+  macbook: "laptop",
+  earbuds: "earphone",
+  earbud: "earphone",
+  earphones: "earphone",
+  airpods: "earphone",
+  airpod: "earphone",
+  headset: "earphone",
+  headphone: "earphone",
+  headphones: "earphone",
+  tws: "earphone",
+  watch: "jam",
+  arloji: "jam",
+  smartwatch: "jam",
+  glasses: "kacamata",
+  spectacles: "kacamata",
+  umbrella: "payung",
+  adaptor: "charger",
+  adapter: "charger",
+  jacket: "jaket",
+  hoodie: "jaket",
+  book: "buku",
+  calculator: "kalkulator",
+  // warna
+  black: "hitam",
+  gelap: "hitam",
+  white: "putih",
+  blue: "biru",
+  red: "merah",
+  green: "hijau",
+  yellow: "kuning",
+  brown: "cokelat",
+  coklat: "cokelat",
+  grey: "abu",
+  gray: "abu",
+  abuabu: "abu",
+  perak: "silver",
+  purple: "ungu",
+  orange: "oranye",
+  jingga: "oranye",
+};
+
+const STOPWORDS = new Set([
+  // Indonesia
+  "yang", "dan", "di", "ke", "dari", "dengan", "untuk", "pada", "ini", "itu", "ada", "saya", "aku", "kamu",
+  "warna", "berwarna", "sebuah", "satu", "dalam", "atau", "juga", "sudah", "telah", "tadi", "agak", "sangat",
+  "barang", "milik", "punya", "nya", "tersebut", "oleh", "bagian", "sekitar", "dekat", "jam", "pukul",
+  // Inggris
+  "the", "a", "an", "of", "with", "in", "on", "at", "and", "or", "my", "is", "was", "color", "colour",
+]);
+
+function applyPhrases(text: string): string {
+  let out = ` ${text} `;
+  for (const phrase of Object.keys(PHRASES).sort((a, b) => b.length - a.length)) {
+    out = out.split(` ${phrase} `).join(` ${PHRASES[phrase]} `);
+  }
+  return out;
+}
+
+/** Huruf kecil, buang tanda baca, gabung tanda hubung jadi spasi. */
+export function normalizeText(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[-_/]/g, " ")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Token kanonik unik dari teks bebas. */
+export function tokenize(text: string): string[] {
+  const phrased = applyPhrases(normalizeText(text));
+  const out = new Set<string>();
+  for (let raw of phrased.split(" ")) {
+    if (!raw) continue;
+    if (raw.length > 5 && raw.endsWith("nya")) raw = raw.slice(0, -3); // "dompetnya" → "dompet"
+    if (STOPWORDS.has(raw) && !SYNONYMS[raw]) continue;
+    const canon = SYNONYMS[raw] ?? raw;
+    if (canon.length < 2) continue;
+    out.add(canon);
+  }
+  return [...out];
+}
+
+function intersectionSize(a: string[], b: string[]): number {
+  const sb = new Set(b);
+  return a.filter((t) => sb.has(t)).length;
+}
+
+/** |A∩B| / min(|A|,|B|) — cocok untuk nama barang yang pendek. */
+export function overlapCoefficient(a: string[], b: string[]): number {
+  if (a.length === 0 || b.length === 0) return 0;
+  return intersectionSize(a, b) / Math.min(a.length, b.length);
+}
+
+/** 2|A∩B| / (|A|+|B|). */
+export function diceCoefficient(a: string[], b: string[]): number {
+  if (a.length === 0 && b.length === 0) return 0;
+  return (2 * intersectionSize(a, b)) / (a.length + b.length);
+}
+
+/**
+ * Kemiripan leksikal 0–1 atas nama + deskripsi. Nama diberi bobot lebih besar
+ * (0,7 overlap nama + 0,3 dice gabungan nama+deskripsi).
+ * Hanya teks publik; ciri khusus & nomor seri tidak pernah menjadi input.
+ */
+export function lexicalSimilarity(
+  a: { name: string; description: string },
+  b: { name: string; description: string },
+): number {
+  const nameA = tokenize(a.name);
+  const nameB = tokenize(b.name);
+  const allA = tokenize(`${a.name} ${a.description}`);
+  const allB = tokenize(`${b.name} ${b.description}`);
+  const nameSim = overlapCoefficient(nameA, nameB);
+  const textSim = diceCoefficient(allA, allB);
+  // Bila nama tidak beririsan tapi deskripsi menyebut nama lawan, beri sedikit kredit.
+  const crossSim = Math.max(overlapCoefficient(nameA, allB), overlapCoefficient(nameB, allA)) * 0.8;
+  return round3(Math.min(1, Math.max(0.7 * nameSim + 0.3 * textSim, 0.7 * crossSim + 0.3 * textSim)));
+}
+
+const COLOR_TOKENS: Record<string, string> = {
+  hitam: "hitam",
+  putih: "putih",
+  abu: "abu_abu",
+  silver: "silver",
+  biru: "biru",
+  navy: "navy",
+  merah: "merah",
+  hijau: "hijau",
+  kuning: "kuning",
+  cokelat: "cokelat",
+  pink: "pink",
+  ungu: "ungu",
+  oranye: "oranye",
+};
+
+/** Teks warna bebas ("Black", "biru dongker") → kode warna tetap, atau null bila tidak dikenal. */
+export function colorCodeFromText(text: string | null | undefined): string | null {
+  if (!text) return null;
+  for (const t of tokenize(text)) {
+    if (COLOR_TOKENS[t]) return COLOR_TOKENS[t];
+  }
+  return null;
+}
+
+export function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}

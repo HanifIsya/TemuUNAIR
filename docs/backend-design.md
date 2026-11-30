@@ -1,6 +1,6 @@
 # TemuUNAIR — Desain Backend
 
-> Status: **v1.1 — final untuk implementasi** (semua keputusan 1–12 sudah diambil, lihat §6).
+> Status: **v1.2 — final untuk implementasi** (keputusan 1–17, lihat §6).
 > Kontrak endpoint rinci ada di [`api-contract.md`](./api-contract.md).
 
 Sumber: `README.md` §3–8 (§8 "Claim Verification and Handover" **terpotong di repo** — alur klaim
@@ -338,9 +338,9 @@ erDiagram
 | `locations` | Hierarki `kampus → gedung/fakultas → titik`. Wilayah admin = node `lokasi_penugasan_id` + semua turunannya. Juga sumber dropdown lokasi, titik temu (`is_meeting_point`), dan tempat simpan (`is_storage`). |
 | `categories` | Seed: Elektronik, Dokumen, Aksesori, Botol minum, Tas, Dompet, Kunci, Lainnya (menyatukan variasi FE `Aksesoris`→Aksesori, `Botol`→Botol minum). Dikelola admin; kategori dinonaktifkan, bukan dihapus. |
 | `uploads` | `public` (foto laporan, avatar) disajikan tanpa auth dengan nama acak. `private` (bukti klaim, lampiran chat) butuh Bearer + cek akses. Lihat api-contract §3. |
-| `reports` | `source='admin_titip'` → wajib `type='found'` dan punya `inventory_items`. Laporan yang diinput admin atas nama pengguna: `source='user'`, `reporter_id` = pengguna, `created_by_id` = admin. `location_id` wajib (penentu wilayah admin). Warna: `color_code` ∈ daftar §4.7; `color_other` wajib bila `lainnya`. |
+| `reports` | `source='admin_titip'` → wajib `type='found'` dan punya `inventory_items`. Laporan yang diinput admin atas nama pengguna: `source='user'`, `reporter_id` = pengguna, `created_by_id` = admin. `location_id` wajib (penentu wilayah admin). Warna: `color_code` ∈ daftar §4.7; `color_other` wajib bila `lainnya`. Kolom `text_embedding`/`image_embedding`/`embedding_model`/`embedded_at` (migrasi 0002) diisi layanan AI bila tersedia; sumber teks hanya nama + deskripsi. |
 | `inventory_items` | Wilayah ditentukan `location_id` tempat simpan. `storage` di FE (`"Kampus B • Rak B-12"`) dibentuk dari nama lokasi + rak/kode. |
-| `matches` | Unik per (`lost_report_id`, `found_report_id`). Komponen yang belum tersedia (mis. `visual`) bernilai `null` dan bobotnya dinormalisasi ulang. |
+| `matches` | Unik per (`lost_report_id`, `found_report_id`). Komponen yang belum tersedia (mis. `visual`) bernilai `null` dan bobotnya dinormalisasi ulang; `components.semanticMethod` = `lexical`/`embedding`. Pasangan skor < 40 tidak disimpan. Saat dihitung ulang, `status` (keputusan admin) dan `notified` dipertahankan; pasangan yang tidak relevan lagi dihapus bila masih `baru`. Match dengan laporan final ditandai `diabaikan`. Rumus komponen: api-contract §1.7. |
 | `claims` | Hanya untuk laporan **found**. Satu klaim terbuka per pengklaim per laporan (partial unique index). `holder_id` = `reporter_id` laporan, atau admin wilayah untuk `admin_titip`. |
 | `conversations` | Dibuat **otomatis** saat klaim `disetujui`; 1-1 dengan klaim. Tidak ada endpoint pembuatan percakapan oleh pengguna. |
 | `handovers` | Pemilik (`owner_id`) menampilkan QR; penemu/admin (`holder_id` atau admin wilayah) memindai. Token ≥128 bit sekali pakai; DB hanya menyimpan hash. `method='admin_manual'` = cadangan pencatatan manual di kantor L&F. |
@@ -541,6 +541,17 @@ Bila klaim yang disetujui dibatalkan, klaim tertahan kembali ke antrian verifika
    terverifikasi dan skor ≥ `min_score`: dikirim ke kedua pelapor saat laporan kedua diverifikasi
    (`matches.notified = true` mencegah notifikasi ganda).
 4. Admin wilayah `verify` → `aktif` (lost) / `menunggu_klaim` (found), lalu langkah 3 dievaluasi.
+5. **Kapan dihitung:** hook `onReportChanged` setelah laporan dibuat, diubah, diverifikasi, ditolak, atau dibatalkan
+   (di luar transaksi request; error hanya di-log, tidak menggagalkan request). Kandidat: laporan lawan jenis yang
+   belum final, pelapor berbeda, tanggal dalam jendela (temuan paling lambat 1 hari sebelum kehilangan s.d.
+   `dateWindowDays` sesudahnya). Proses diserialkan dengan advisory lock agar notifikasi tidak ganda.
+   Ubah `match_config` → semua match dihitung ulang (juga `npm run matches:recompute`).
+6. **Status turunan** (`recomputeReportStatus`, hanya untuk status aktif/menunggu_klaim/tersimpan_lnf/potensi_cocok/
+   proses_verifikasi): klaim `menunggu_verifikasi` → `proses_verifikasi`; match ≥ `minScore` (tidak diabaikan) dengan
+   laporan lawan terverifikasi → `potensi_cocok`; selain itu status dasar (lost `aktif`, found `menunggu_klaim`,
+   titipan `tersimpan_lnf`). Perubahan dicatat di riwayat dengan `changed_by` kosong ("Sistem").
+7. **Layanan AI** (opsional, `AI_SERVICE_URL`): embedding teks & foto diminta saat laporan dibuat/diubah; gagal/timeout
+   5 detik → tetap leksikal & `visual = null`. Kontrak: api-contract §10.
 
 ### 5.2 Barang titipan admin (README §6.2)
 `POST /admin/reports {type:'found', source:'admin_titip', storage:{…}}` → satu transaksi DB:
@@ -604,6 +615,9 @@ Kategori dan konfigurasi matching hanya boleh diubah **super admin**; status aku
 | 12 | `token_version` cukup (logout = semua sesi akun berakhir). |
 | 13 | Kategori & `match_config` = super admin; status akun pengguna = semua admin. |
 | 14 | Klaim hanya untuk laporan found; penemu yang melihat laporan lost orang lain diarahkan membuat laporan found (prefill). Untuk laporan found `source=user` yang barangnya dititipkan ke kantor (punya inventory), verifikator tetap penemu; admin wilayah boleh memindai QR saat pengambilan. |
+| 15 | Matching rule-v1: semantic leksikal (sinonim ID↔EN) sampai AI tersedia, `semanticMethod` dicatat jujur; visual `null` tanpa AI; pasangan < 40 tidak disimpan; laporan final → match `diabaikan`; notifikasi `match` sekali per pasangan bila kedua laporan terverifikasi & skor ≥ `minScore`. |
+| 16 | Middleware CORS memakai runtime **edge** (default), bukan `nodejs`: middleware Node meng-clone body request sehingga upload multipart besar kadang sampai ke handler tanpa field. `CORS_ORIGINS` tetap dibaca saat runtime. |
+| 17 | AiService: `POST /autofill` & `/embed`, timeout 5 detik, token opsional `AI_SERVICE_TOKEN`; semua kegagalan → fallback, tidak pernah melempar. |
 
 ---
 
