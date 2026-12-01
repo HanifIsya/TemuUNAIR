@@ -1,6 +1,6 @@
 # TemuUNAIR — Desain Backend
 
-> Status: **v1.3 — final untuk implementasi** (keputusan 1–22, lihat §6).
+> Status: **v1.4 — terimplementasi penuh** (keputusan 1–27, lihat §6; ekspor analitik menyusul).
 > Kontrak endpoint rinci ada di [`api-contract.md`](./api-contract.md).
 
 Sumber: `README.md` §3–8 (§8 "Claim Verification and Handover" **terpotong di repo** — alur klaim
@@ -505,6 +505,11 @@ mengubah status serah terima; pemilik cukup membuka QR lagi.
 | `selesai` | Selesai | `Selesai` | Admin menutup arsip |
 | `tidak_aktif` | Tidak Aktif | — | Dikeluarkan (dimusnahkan/didonasikan) setelah masa simpan, wajib alasan. Barang `tersimpan` > 90 hari ditandai `overdue` |
 
+**Perubahan status inventory manual (admin):** hanya `selesai` (dari `sudah_diambil`) dan `tidak_aktif` (dari
+`tersimpan`, alasan wajib; laporan terkait ikut `dibatalkan` dan klaim terbuka ditutup). `menunggu_pengambilan`,
+`dijadwalkan_diambil`, `sudah_diambil` diatur alur klaim/serah terima. Barang yang baru dicatat dari laporan
+pengguna (`POST /admin/inventory`) langsung mengikuti tahap klaimnya (tersimpan / menunggu / dijadwalkan).
+
 ### 4.5 Percakapan (`conversations.status`) — README §5.5
 
 | Kode | Label (API) | Nilai FE saat ini | Kapan |
@@ -617,6 +622,24 @@ klaim → lokasi laporan found-nya. Endpoint baca admin tidak dibatasi; endpoint
 `"Di luar lokasi penugasan Anda."`. API mengirim flag `canManage` agar FE menyembunyikan tombol aksi.
 Kategori dan konfigurasi matching hanya boleh diubah **super admin**; status akun pengguna boleh diubah
 **semua admin** (bukan lintas admin: mengubah status akun admin lain wajib super admin).
+Cek wilayah berlaku di SEMUA endpoint ubah admin: verifikasi/tolak & PATCH laporan (lokasi baru juga dicek), buat
+laporan (lokasi simpan untuk titipan, lokasi kejadian untuk `source=user`), inventory (POST/PATCH/retrieval, termasuk
+lokasi simpan tujuan), klaim, match, dan flag.
+
+**Transisi status laporan manual (admin, `PATCH /admin/reports/{kode}`):** hanya ke status dasar atau `dibatalkan`.
+Verifikasi lewat `/verify`; status turunan diatur sistem (409); `selesai` tidak dapat dibuka kembali; membuka kembali
+`ditolak`/`dibatalkan` dan membatalkan wajib alasan; tidak bisa membatalkan laporan yang klaimnya sudah disetujui.
+
+### 5.6 Analitik & dashboard
+- Periode analitik memakai **tanggal kejadian** (`occurred_date`, WIB), bukan tanggal input, agar angka mengikuti kapan
+  barang hilang/ditemukan dan bisa dihitung ulang untuk rentang historis.
+- **Semester akademik:** Ganjil = 1 Agustus – 31 Januari, Genap = 1 Februari – 31 Juli; `period=semester` = semester
+  berjalan sampai hari ini.
+- "Laporan sah" = semua status kecuali `menunggu_verifikasi` & `ditolak` (laporan yang dibatalkan tetap dihitung
+  sebagai laporan masuk). `inventoryStored` adalah snapshot saat ini. Definisi lengkap: api-contract §9 Analitik
+  dan `src/lib/analytics.ts`.
+- Dashboard memakai tanggal laporan dibuat untuk `monthlyTrend` (aktivitas operasional) dan analitik 30 hari untuk
+  `successRate`.
 
 ---
 
@@ -648,6 +671,11 @@ Kategori dan konfigurasi matching hanya boleh diubah **super admin**; status aku
 | 20 | Kedaluwarsa serah terima dievaluasi lazy (lihat §4.3); QR punya TTL 30 menit sendiri dan dirotasi tiap dibuka. |
 | 21 | Notifikasi chat digabung satu per percakapan per penerima; polling memakai `after=<id>` (SSE/WebSocket direncanakan, §5.3). |
 | 22 | Urutan kunci baris laporan → klaim → serah terima di semua transaksi terkait (anti race & anti deadlock). |
+| 23 | Analitik berbasis tanggal kejadian; semester Ganjil Agustus–Januari, Genap Februari–Juli; `inventoryStored` snapshot (§5.6). |
+| 24 | Transisi status laporan manual admin dibatasi ke status dasar/`dibatalkan` dengan aturan di §5.5; `selesai` tidak dapat dibuka kembali. |
+| 25 | Inventory manual hanya `selesai`/`tidak_aktif`; `tidak_aktif` menutup laporan terkait (§4.4). |
+| 26 | Slug kategori dibentuk dari nama saat dibuat dan tidak berubah; tidak ada hapus kategori. |
+| 27 | Detail pengguna admin memuat kontak; daftar tidak (privasi). Rating pengguna = rata-rata rating serah terima sebagai pemegang barang. |
 
 ---
 

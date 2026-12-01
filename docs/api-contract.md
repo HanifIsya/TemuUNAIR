@@ -1,8 +1,8 @@
 # TemuUNAIR — Kontrak API
 
-> Status: **v1.4** (diimplementasikan bertahap — Prompt 1: auth & profil; Prompt 2: meta, berkas, laporan, simpanan,
+> Status: **v1.5 — semua endpoint terimplementasi** (kecuali ekspor analitik → 501, fase akhir) (diimplementasikan bertahap — Prompt 1: auth & profil; Prompt 2: meta, berkas, laporan, simpanan,
 > notifikasi, verifikasi/tolak admin; Prompt 3: matching, rekomendasi, admin matching, AiService; Prompt 4: klaim, chat,
-> serah terima & QR, pengambilan manual admin). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
+> serah terima & QR, pengambilan manual admin; Prompt 5: fitur admin sisanya). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
 > Field objek respons disamakan dengan `lib/app/models.dart` (camelCase) agar `fromJson` di Flutter
 > memetakan 1:1; field tambahan diberi tanda **(+)**.
 
@@ -649,7 +649,15 @@ Semua: role admin (403 untuk user). **Baca tidak dibatasi wilayah; ubah wajib `c
 `"Di luar lokasi penugasan Anda."`). Setiap mutasi menulis `admin_activity_logs`.
 
 ### `GET /admin/dashboard` — admin
-Query `scope` = `mine` (default, subtree lokasi penugasan) \| `all`.
+Query `scope` = `mine` (default, subtree lokasi penugasan; super admin selalu semua) \| `all`.
+Wilayah dihitung dari lokasi simpan (barang fisik) atau lokasi kejadian. Definisi field:
+`activeReports` = status terverifikasi & belum final; `returned` = laporan temuan `selesai`; `inventoryStored` =
+inventory tersimpan/menunggu/dijadwalkan diambil; `claimsDisputed` = klaim terbuka bersengketa;
+`matches.new` = match `baru` dengan skor ≥ minScore, `matches.needsReview` = match `baru` band `tinjau`;
+`monthlyTrend` = 6 bulan terakhir menurut tanggal laporan dibuat (WIB); `incomingDeposits` = inventory `tersimpan`
+diterima ≤ 7 hari atau belum punya kode simpan (maks. 5 item); `successRate` = `successHandoverRate` analitik 30 hari
+(wilayah admin untuk scope mine); `recentActivity` = 5 log admin terakhir;
+`tools.reportsNeedingAttention` = menunggu verifikasi + klaim yang diputuskan admin (titipan/sengketa) + flag `baru`.
 ```json
 {
   "data": {
@@ -701,7 +709,10 @@ Query: `type`, `q` (nama atau kode), `categoryId`, `colorCode`, `locationId`, `s
 | `condition` | wajib bila `found` |
 
 201 `{ "data": { "report": ReportDetail, "inventory": InventoryItem | null } }`.
-Laporan admin langsung terverifikasi (`tersimpan_lnf` / `aktif` / `menunggu_klaim`). Satu transaksi DB.
+Laporan admin langsung terverifikasi (`tersimpan_lnf` / `aktif` / `menunggu_klaim`). Satu transaksi DB (gagal di tengah
+→ tidak ada data tersimpan). Error: 422 `type` bukan found untuk titipan / `storage` kosong / lokasi bukan tempat simpan
+(`is_storage`) / `reporterNimNip` bukan akun pengguna aktif; 403 lokasi simpan (titipan) atau lokasi kejadian
+(`source=user`) di luar wilayah. `source=user` → notifikasi `report` ke pengguna. Matching dijalankan setelah commit.
 
 ### `GET /admin/reports/{kode}` — admin → `ReportDetail` versi admin.
 
@@ -709,8 +720,18 @@ Laporan admin langsung terverifikasi (`tersimpan_lnf` / `aktif` / `menunggu_klai
 ```json
 { "name": "Tas Ransel Navy", "status": "aktif", "statusReason": "Koreksi status", "locationId": 4, "description": "…", "adminNotes": "…" }
 ```
-Field `POST /admin/reports` (kecuali `type`, `source`) + `status`/`statusReason`. Transisi divalidasi (409);
-membuka kembali status final wajib `statusReason`. Memindah `locationId` ke luar wilayah → 403 (kecuali super). 200 `ReportDetail`.
+Field laporan (seperti `POST /admin/reports`, kecuali `type`, `source`, `storage`, `reporterNimNip`) + `adminNotes`,
+`depositor`, `status`, `statusReason`. Memindah `locationId` ke luar wilayah → 403 (kecuali super). 200 `ReportDetail`.
+
+`status` manual hanya: status dasar laporan (`aktif` untuk hilang, `menunggu_klaim` untuk temuan pengguna,
+`tersimpan_lnf` untuk titipan — selain itu 422) atau `dibatalkan`:
+| Dari → ke | Hasil |
+|---|---|
+| `menunggu_verifikasi` → dasar | 409 (pakai `/verify`) |
+| aktif/turunan → `dibatalkan` | wajib `statusReason`; 409 bila sudah ada klaim disetujui (`menunggu_pertemuan`/`terjadwal`); klaim terbuka ikut dibatalkan |
+| `ditolak`/`dibatalkan` → dasar | buka kembali, wajib `statusReason`; status lalu dihitung ulang (bisa langsung `potensi_cocok`) |
+| `selesai` → apa pun | 409 (tidak dapat dibuka kembali) |
+| status turunan (`potensi_cocok` … `terjadwal`) → dasar | 409 (diatur sistem) |
 
 ### `POST /admin/reports/{kode}/verify` — admin*
 200 `ReportDetail` (`aktif` / `menunggu_klaim`). 409 bila bukan `menunggu_verifikasi`. Memicu matching.
@@ -723,10 +744,10 @@ Boleh dari status `menunggu_verifikasi`, `aktif`, `menunggu_klaim`, `potensi_coc
 ### Inventory
 | Method | Path | Auth | Keterangan |
 |---|---|---|---|
-| GET | `/admin/inventory` | admin | Query `q`, `status`, `categoryId`, `locationId`, `scope`, `incoming=true`, `overdue=true`. List `InventoryItem`. |
+| GET | `/admin/inventory` | admin | Query `q` (nama / INV / TMU), `status`, `categoryId`, `locationId` (lokasi simpan + turunan), `scope` (`all` default \| `mine`), `incoming=true` (`tersimpan` ≤ 7 hari atau tanpa kode simpan), `overdue=true` (`tersimpan` > 90 hari). List `InventoryItem` (+ `canManage`). |
 | POST | `/admin/inventory` | admin* | Laporan found **pengguna** yang barangnya dibawa ke kantor: `{ "reportId": "TMU-2466", "condition": "baik", "storage": { "locationId": 7, "cabinet": "Lemari C", "storageCode": "C-02" } }` → 201 `InventoryItem`. 409 bila sudah ada inventory / bukan found. Verifikator klaim tetap penemu; admin wilayah boleh memindai QR saat pengambilan. |
 | GET | `/admin/inventory/{kode}` | admin | `InventoryItem` + `report: Report` |
-| PATCH | `/admin/inventory/{kode}` | admin* | `{ "condition": "rusak_ringan", "storage": {…}, "status": "selesai", "note": "…" }`. Status `sudah_diambil` hanya lewat serah terima → 409. `tidak_aktif` wajib `note`. Pindah ke luar wilayah → 403. |
+| PATCH | `/admin/inventory/{kode}` | admin* | `{ "condition": "rusak_ringan", "storage": {…}, "status": "selesai", "note": "…" }`. Status manual hanya `selesai` (tutup arsip, dari `sudah_diambil`) dan `tidak_aktif` (dari `tersimpan`, `note` wajib ≥ 5 karakter → laporan terkait `dibatalkan` + klaim terbuka ditutup). `sudah_diambil` hanya lewat serah terima → 409; status lain diatur alur klaim → 409. Pindah ke luar wilayah / lokasi bukan tempat simpan → 403 / 422. Setiap perubahan → `inventory_history` (`ubah_kondisi`/`pindah_lokasi`/`ubah_status`) + log admin. |
 | GET | `/admin/inventory/{kode}/history` | admin | `[ { "action": "pindah_lokasi", "before": {…}, "after": {…}, "by": "Admin Putri", "note": "…", "at": "…" } ]` |
 
 ### `POST /admin/inventory/{kode}/retrieval` — admin* (cadangan tanpa QR)
@@ -755,7 +776,7 @@ atau NIM/NIP berbeda. Serah terima aktif klaim itu dipakai bila ada; bila tidak,
 | Method | Path | Auth | Body | Respons |
 |---|---|---|---|---|
 | GET | `/admin/categories` | admin | — | list `Category` (termasuk nonaktif) |
-| POST | `/admin/categories` | super | `{ "name": "Jam tangan", "sortOrder": 9 }` | 201 `Category`; 409 nama/slug duplikat |
+| POST | `/admin/categories` | super | `{ "name": "Jam tangan", "sortOrder": 9 }` | 201 `Category`; slug dibentuk dari nama (`jam-tangan`) dan tidak berubah saat nama diganti; `sortOrder` default di atas kategori terakhir; 409 nama/slug duplikat |
 | PATCH | `/admin/categories/{id}` | super | `{ "name": "…", "sortOrder": 3, "active": false }` | 200 `Category`. Tidak ada DELETE (laporan lama tetap merujuk). `Lainnya` tidak bisa dinonaktifkan (409). |
 
 ### Matching
@@ -790,8 +811,10 @@ CLI setara: `npm run matches:recompute` (tanpa notifikasi; `-- --notify` untuk m
 { "id": 3, "name": "Maysha Putri", "initials": "MP", "nimNip": "042211533001", "role": "user", "civitasType": "mahasiswa", "faculty": "Fakultas Sains dan Teknologi", "studyProgram": "Sistem Informasi", "status": "aktif", "statusLabel": "Aktif", "verified": true }
 ```
 `AdminUserDetail` = row + `{ "counts": { "reports": 4, "found": 2, "claims": 1, "conversations": 1, "handoversCompleted": 1 }, "rating": 4.9, "recentActivity": [ { "text": "Melaporkan AirPods Pro Gen 2", "at": "…" } ], "lokasiPenugasan": null, "isSuperAdmin": false }`.
-`reason` wajib selain `aktif`; `ditangguhkan`/`diblokir` menaikkan `token_version`. Menangguhkan diri sendiri
-atau admin lain tanpa super admin → 409/403. Email & telepon tidak ditampilkan di daftar (privasi).
+`AdminUserDetail` juga memuat `email`, `phone`, `statusReason`, `lastLoginAt` (kontak hanya di detail, tidak di daftar).
+`rating` = rata-rata rating serah terima di mana pengguna menjadi pemegang barang (1 desimal) atau `null`.
+`reason` wajib (≥ 5 karakter) selain `aktif`; `ditangguhkan`/`diblokir` menaikkan `token_version` (semua token lama
+→ 401, login → 403). Mengubah status diri sendiri → 409; mengubah status akun admin lain tanpa super admin → 403.
 
 ### Analitik
 `GET /admin/analytics?period=7d|30d|1y|semester|custom&from=&to=&locationId=` — admin
@@ -812,14 +835,31 @@ atau admin lain tanpa super admin → 409/403. Email & telepon tidak ditampilkan
   }
 }
 ```
-Definisi usulan: `successHandoverRate` = found `selesai` ÷ found terverifikasi; `avgReturnDays` =
-rata-rata (`handover.completed_at` − `report.created_at`); `matchingEffectiveness` = % serah terima selesai
-yang klaimnya berasal dari match ≥ `min_score`.
+**Periode** memakai **tanggal kejadian** laporan (`occurred_date`, WIB): `7d`/`30d`/`1y` = berakhir hari ini;
+`semester` = semester berjalan (Ganjil Agustus–Januari, Genap Februari–Juli) sampai hari ini; `custom` wajib `from` &
+`to` (`from ≤ to`, maks. 2 tahun) → selain itu 422. `locationId` = lokasi kejadian beserta turunannya.
+**Laporan sah** = semua status kecuali `menunggu_verifikasi` dan `ditolak`.
+
+| Field | Definisi |
+|---|---|
+| `totals.lost` / `found` | jumlah laporan sah per jenis |
+| `totals.returned` | laporan temuan sah berstatus `selesai` |
+| `totals.inventoryStored` | **snapshot saat ini** inventory tersimpan/menunggu/dijadwalkan diambil (filter lokasi = lokasi simpan), tidak dibatasi periode |
+| `successHandoverRate.value` | `round(100 × returned ÷ found)`; `null` bila found = 0 |
+| `successHandoverRate.deltaVsPrev` | `value` − `value` periode sebelumnya yang sama panjang (1 desimal); `null` bila salah satu `null` |
+| `avgReturnDays` | rata-rata `handover.completed_at` − waktu kejadian laporan temuan (occurred_date + occurred_time, 12.00 bila kosong, WIB), hari, 1 desimal; `null` bila belum ada |
+| `matchingEffectiveness` | `round(100 × serah terima selesai yang klaimnya punya match ≥ minScore ÷ semua serah terima selesai)`; `null` bila belum ada |
+| `trend` | lost/found per hari (periode ≤ 31 hari, `bucket` `YYYY-MM-DD`, label `4 Mar`) atau per bulan (`YYYY-MM`, label `Mar`), termasuk bucket kosong |
+| `byCategory` / `byLocation` | laporan sah per kategori / per lokasi kejadian (nama lokasi), urut terbanyak lalu nama |
+| `inventoryActivity` | inventory dari laporan dalam periode: `received` semua, `retrieved` yang `sudah_diambil`/`selesai` |
+| `claims` | klaim atas laporan temuan dalam periode: `submitted`, `approved` (disetujui/selesai), `rejected`, `disputed` |
+| `matching` | match yang sisi temuannya dalam periode: `generated`, per band, `leadingToHandover` (dipakai klaim yang selesai) |
 
 `GET /admin/analytics/export?format=pdf|xlsx&…` — sebelum diimplementasikan: **501** `{ "error": "Ekspor belum tersedia." }`.
 
 ### Log aktivitas
-`GET /admin/activity-logs?adminId=me|all|{id}&action=&from=&to=&page=` — admin (default `me`).
+`GET /admin/activity-logs?adminId=me|all|{id}&action=&from=&to=&page=` — admin (default `me`). `from`/`to` = tanggal WIB.
+Item juga memuat `entityType` dan `metadata` (mis. alasan, perubahan field).
 ```json
 { "data": { "items": [ { "id": 88, "admin": "Admin Putri", "action": "report.verify", "description": "Memverifikasi laporan #TMU-2481", "entityRef": "TMU-2481", "at": "2025-10-12T04:00:00Z" } ], "page": 1, "limit": 20, "total": 4 } }
 ```
@@ -828,7 +868,10 @@ yang klaimnya berasal dari match ≥ `min_score`.
 | Method | Path | Auth | Body | Respons |
 |---|---|---|---|---|
 | GET | `/admin/flags` | admin | query `status` | list flag |
-| PATCH | `/admin/flags/{id}` | admin* | `{ "status": "ditinjau" }` | flag |
+| PATCH | `/admin/flags/{id}` | admin* (wilayah laporan yang dilaporkan) | `{ "status": "baru" \| "ditinjau" \| "ditolak" }` | flag; log admin |
+
+Bentuk flag: `{ "id": 5, "status": "baru", "statusLabel": "Baru", "reason": "…", "report": Report, "reporter": { "name": "…", "nimNip": "…" }, "canManage": true, "createdAt": "…" }`.
+`GET /admin/flags` query: `status`, `scope` (`all` default \| `mine`), `page`, `limit`.
 
 ---
 

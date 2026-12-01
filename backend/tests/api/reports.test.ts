@@ -261,8 +261,9 @@ describe("GET /api/reports (feed & filter)", () => {
     const found = (await api("GET", "/api/reports?type=found&limit=100", { token: rani.token })).body.data;
     expect(found.items.every((r: { type: string }) => r.type === "found")).toBe(true);
 
-    const tas = (await api("GET", `/api/reports?categoryId=${ids.category("Tas")}`, { token: rani.token })).body.data;
-    expect(tas.items.map((r: { id: string }) => r.id).sort()).toEqual(["TMU-2458", "TMU-2459"]);
+    const tas = (await api("GET", `/api/reports?categoryId=${ids.category("Tas")}&limit=100`, { token: rani.token })).body.data;
+    expect(tas.items.map((r: { id: string }) => r.id)).toEqual(expect.arrayContaining(["TMU-2458", "TMU-2459"]));
+    expect(tas.items.every((r: { category: string }) => r.category === "Tas")).toBe(true);
 
     const navy = (await api("GET", "/api/reports?colorCode=navy", { token: rani.token })).body.data;
     expect(navy.items.every((r: { colorCode: string }) => r.colorCode === "navy")).toBe(true);

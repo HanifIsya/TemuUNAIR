@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { api, craftToken, DEMO_ACCOUNTS, login } from "./helpers";
+import { api, craftToken, DEMO_ACCOUNTS, login, testDb } from "./helpers";
 
 const INVALID_LOGIN = "Identitas atau kata sandi tidak sesuai. Coba kembali.";
 
@@ -158,8 +158,12 @@ describe("GET /api/auth/me & token", () => {
   });
 
   it("token sah milik akun ditangguhkan → 403", async () => {
-    // id akun ditangguhkan = 7 sesuai urutan seed; cek lewat token dengan tv 0.
-    const res = await api("GET", "/api/auth/me", { token: await craftToken({ sub: "7" }) });
+    // Token ditandatangani benar & token_version terkini, tetapi akunnya ditangguhkan → 403.
+    // (token_version dibaca dari DB uji karena file uji lain bisa menaikkannya.)
+    const u = await testDb(async (c) =>
+      (await c.query("SELECT id, token_version FROM users WHERE nim_nip = $1", [DEMO_ACCOUNTS.suspended.nimNip])).rows[0],
+    );
+    const res = await api("GET", "/api/auth/me", { token: await craftToken({ sub: String(u.id), tv: u.token_version }) });
     expect(res.status).toBe(403);
   });
 });

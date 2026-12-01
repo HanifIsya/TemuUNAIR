@@ -335,9 +335,11 @@ describe("alur penuh: klaim → approve → chat → jadwal → QR → scan → 
     expect(last.kind).toBe("system");
     expect(last.text).toMatch(/Serah terima berhasil diverifikasi pada .* WIB di Pos Satpam Kampus B/);
 
-    // Percakapan lain (seed, laporan lain) tetap aktif & bisa menerima pesan.
-    const others = (await api("GET", "/api/conversations", { token: maysha.token })).body.data.filter((c: { id: string }) => c.id !== convId);
-    expect(others.length).toBeGreaterThan(0);
+    // Percakapan lain (seed KLM-0001 & KLM-0003, laporan lain) tetap aktif & bisa menerima pesan.
+    const others = (await api("GET", "/api/conversations", { token: maysha.token })).body.data.filter(
+      (c: { id: string; claimId: string }) => c.id !== convId && ["KLM-0001", "KLM-0003"].includes(c.claimId),
+    );
+    expect(others).toHaveLength(2);
     expect(others.every((c: { locked: boolean }) => !c.locked)).toBe(true);
     expect((await api("POST", `/api/conversations/${others[0].id}/messages`, { token: maysha.token, json: { text: "Masih aktif?" } })).status).toBe(201);
 

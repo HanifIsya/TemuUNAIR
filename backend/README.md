@@ -78,6 +78,11 @@ Vitest + `fetch` terhadap server sungguhan:
 
 Cakupan saat ini:
 
+- `admin.test.ts` (Prompt 5): barang titipan → laporan + inventory terhubung dalam satu transaksi (kegagalan di tengah
+  disimulasikan dengan trigger DB → tidak ada data setengah jadi), laporan atas nama pengguna, daftar/PATCH laporan &
+  transisi status, inventory (POST/PATCH/riwayat, aturan status), flag, kategori, dashboard, log aktivitas, analitik
+  dengan dataset terkendali (Maret 2024, angka dihitung manual), status akun (token lama 401, login 403, aturan admin),
+  batas wilayah di semua endpoint ubah admin (super admin lolos).
 - `auth.test.ts` (Prompt 1): login sukses/gagal/validasi/akun ditangguhkan, portal admin, role dari DB (bukan dari
   token/UI), token rusak/kedaluwarsa/salah tanda tangan → 401, user ke endpoint admin → 403, profil (`/api/me`),
   logout membatalkan semua sesi, CORS.
@@ -102,6 +107,44 @@ Cakupan saat ini:
 - `profile-saved-notifications.test.ts` (Prompt 2): `/api/meta`, `/api/me/summary`, `/api/me/settings`, simpanan
   idempoten, notifikasi (list, filter, unread-count, read, read-all).
 
+## Status implementasi
+
+Semua endpoint di `docs/api-contract.md` §11 sudah ada dan teruji (`/api` dihilangkan dari path):
+
+| # | Endpoint | Status |
+|---|---|---|
+| 1–3 | `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` | ✓ |
+| 4–7 | `GET/PATCH /me`, `PATCH /me/settings`, `GET /me/summary`, `GET /meta` | ✓ |
+| 8–10 | `POST /uploads`, `GET /uploads/{fileKey}`, `POST /ai/autofill` | ✓ (autofill `available:false` tanpa layanan AI) |
+| 11–20 | laporan: `GET/POST /reports`, `/reports/recommendations`, `GET/PATCH /reports/{kode}`, `/cancel`, `/history`, `/matches`, `/flags`, `/claims`, `GET /matches/{id}`, `GET /me/reports` | ✓ |
+| 21 | `GET /me/saved`, `PUT/DELETE /me/saved/{kode}` | ✓ |
+| 22–24 | klaim: `GET /me/claims`, `GET /claims/{kode}`, `/approve`, `/reject`, `/cancel` | ✓ |
+| 25–28 | chat: `GET /conversations`, `GET /conversations/{id}`, `GET/POST /messages`, `POST /read`, `POST /handovers` | ✓ (polling `after=`) |
+| 29–34 | serah terima: `GET /handovers/{kode}`, `/accept`, `/reject`, `/qr`, `POST /handovers/scan`, `/rating`, `GET /me/handovers` | ✓ |
+| 35–36 | notifikasi: list, unread-count, read, read-all | ✓ |
+| 37 | `GET /admin/dashboard` | ✓ |
+| 38–40 | `GET/POST /admin/reports`, `GET/PATCH /admin/reports/{kode}`, `/verify`, `/reject` | ✓ |
+| 41–44 | `GET/POST /admin/inventory`, `GET/PATCH /admin/inventory/{kode}`, `/history`, `/retrieval` | ✓ |
+| 45 | `GET /admin/claims` | ✓ |
+| 46 | `GET/POST /admin/categories`, `PATCH /admin/categories/{id}` | ✓ |
+| 47–48 | `GET /admin/matches`, `PATCH /admin/matches/{id}`, `GET/PUT /admin/match-config` | ✓ |
+| 49–50 | `GET /admin/users`, `GET /admin/users/{id}`, `POST /admin/users/{id}/status` | ✓ |
+| 51 | `GET /admin/analytics` | ✓ |
+| 51 | `GET /admin/analytics/export` | **501** — fase akhir |
+| 52 | `GET /admin/activity-logs` | ✓ |
+| 53 | `GET /admin/flags`, `PATCH /admin/flags/{id}` | ✓ |
+| — | utilitas `GET /health`, `GET /admin/health` | ✓ |
+
+**Sengaja ditunda:**
+- **SSO UNAIR / Cybercampus OnePass** — login masih NIM/NIP + kata sandi lokal (bcrypt); integrasi resmi belum tersedia.
+- **Ekspor analitik PDF/Excel** — `GET /admin/analytics/export` menjawab 501.
+- **Layanan AI (YOLO/CLIP)** — kontrak siap (api-contract §10); tanpa `AI_SERVICE_URL`, autofill `available:false`
+  dan matching memakai kemiripan leksikal tanpa komponen visual.
+- **Realtime chat (SSE/WebSocket)** — saat ini polling `GET /conversations/{id}/messages?after=<id>`; rencana migrasi
+  di backend-design §5.3.
+- **Push notification perangkat** (FCM) — notifikasi saat ini in-app.
+- **Integrasi Flutter** — FE masih memakai data mock; daftar TODO di backend-design §7.
+
 ## Struktur
 
 ```
@@ -113,8 +156,9 @@ backend/
 │   ├── lib/              # env, db, http (respons/error/zod), auth (JWT, requireUser/Admin), status, users,
 │   │                     # reports (query/serializer/privasi/status), storage (StorageDriver), uploads,
 │   │                     # locations (wilayah admin), notifications, activity (log admin), hooks,
-│   │                     # ai (AiService), matching/ (score.ts murni, lexical.ts, engine.ts DB, dto.ts)
-│   ├── app/api/          # route handlers /api/*
+│   │                     # ai (AiService), matching/ (score.ts murni, lexical.ts, engine.ts DB, dto.ts),
+│   │                     # claims, conversations, handovers, inventory, locks, analytics, admin-*, flags, categories
+│   ├── app/api/          # route handlers /api/* (admin/* = fitur admin)
 │   └── app/uploads/      # GET /uploads/{fileKey} (berkas dari StorageDriver)
 ├── storage/uploads/      # berkas unggahan (tidak di-commit)
 ├── tests/api/            # uji end-to-end (test:api)
