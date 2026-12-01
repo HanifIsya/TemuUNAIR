@@ -7,7 +7,7 @@ import { fileUrl } from "./uploads";
  * Hook domain, dipanggil SETELAH transaksi perubahan laporan di-commit.
  * Error di sini tidak boleh menggagalkan request laporan — hanya dicatat di log.
  */
-export type ReportChangeReason = "created" | "updated" | "verified" | "rejected" | "cancelled";
+export type ReportChangeReason = "created" | "updated" | "verified" | "rejected" | "cancelled" | "claim" | "handover";
 
 export async function onReportChanged(reportId: string, reason: ReportChangeReason): Promise<void> {
   try {

@@ -27,6 +27,8 @@ export const DERIVABLE_STATUSES: ReportStatus[] = [
   "tersimpan_lnf",
   "potensi_cocok",
   "proses_verifikasi",
+  "menunggu_pertemuan",
+  "terjadwal",
 ];
 /** "Terverifikasi dan masih berjalan": publik dan belum final. */
 export const VERIFIED_ACTIVE_STATUSES: ReportStatus[] = [
@@ -40,6 +42,12 @@ export const VERIFIED_ACTIVE_STATUSES: ReportStatus[] = [
 ];
 
 const AUTO_REASON = "Pembaruan otomatis dari hasil matching.";
+const CLAIM_REASON = "Pembaruan otomatis dari proses klaim & serah terima.";
+
+/** Urutkan id laporan menaik — semua transaksi mengunci baris laporan dalam urutan ini (cegah deadlock). */
+export function sortIds(ids: Iterable<string>): string[] {
+  return [...new Set(ids)].sort((a, b) => Number(a) - Number(b));
+}
 
 export interface StoredMatchConfig extends MatchConfig {
   updatedById: string | null;
@@ -262,10 +270,14 @@ export async function notifyPendingMatches(
 }
 
 /**
- * Status turunan sebuah laporan (hanya bila statusnya termasuk DERIVABLE_STATUSES):
- *   klaim terbuka → proses_verifikasi; match ≥ minScore dengan laporan terverifikasi → potensi_cocok;
+ * Status turunan sebuah laporan (hanya bila statusnya termasuk DERIVABLE_STATUSES), urutan prioritas:
+ *   klaim selesai → selesai;
+ *   klaim disetujui → terjadwal (ada serah terima terjadwal) / menunggu_pertemuan;
+ *   klaim menunggu_verifikasi → proses_verifikasi;
+ *   match ≥ minScore dengan laporan terverifikasi → potensi_cocok;
  *   selain itu status dasar (lost: aktif, found: menunggu_klaim, titipan: tersimpan_lnf).
- * Perubahan dicatat di report_status_history.
+ * "Klaim yang melibatkan laporan" = klaim dengan found_report_id ATAU lost_report_id laporan itu.
+ * Perubahan dicatat di report_status_history (changed_by kosong = Sistem).
  */
 export async function recomputeReportStatus(client: Queryable, reportId: string, minScore: number): Promise<ReportStatus | null> {
   const { rows } = await client.query<{
@@ -273,10 +285,20 @@ export async function recomputeReportStatus(client: Queryable, reportId: string,
     type: "lost" | "found";
     source: "user" | "admin_titip";
     status: ReportStatus;
+    done_claim: boolean;
+    approved_claim: boolean;
+    scheduled: boolean;
     open_claim: boolean;
     has_match: boolean;
   }>(
     `SELECT r.id, r.type, r.source, r.status,
+            EXISTS (SELECT 1 FROM claims c WHERE c.status = 'selesai'
+                      AND (c.found_report_id = r.id OR c.lost_report_id = r.id)) AS done_claim,
+            EXISTS (SELECT 1 FROM claims c WHERE c.status = 'disetujui'
+                      AND (c.found_report_id = r.id OR c.lost_report_id = r.id)) AS approved_claim,
+            EXISTS (SELECT 1 FROM claims c JOIN handovers h ON h.claim_id = c.id
+                     WHERE c.status = 'disetujui' AND h.status = 'terjadwal'
+                       AND (c.found_report_id = r.id OR c.lost_report_id = r.id)) AS scheduled,
             EXISTS (SELECT 1 FROM claims c WHERE c.status = 'menunggu_verifikasi'
                       AND (c.found_report_id = r.id OR c.lost_report_id = r.id)) AS open_claim,
             EXISTS (SELECT 1 FROM matches m
@@ -289,9 +311,20 @@ export async function recomputeReportStatus(client: Queryable, reportId: string,
   const r = rows[0];
   if (!r || !DERIVABLE_STATUSES.includes(r.status)) return null;
   const base: ReportStatus = r.type === "lost" ? "aktif" : r.source === "admin_titip" ? "tersimpan_lnf" : "menunggu_klaim";
-  const target: ReportStatus = r.open_claim ? "proses_verifikasi" : r.has_match ? "potensi_cocok" : base;
+  const target: ReportStatus = r.done_claim
+    ? "selesai"
+    : r.approved_claim
+      ? r.scheduled
+        ? "terjadwal"
+        : "menunggu_pertemuan"
+      : r.open_claim
+        ? "proses_verifikasi"
+        : r.has_match
+          ? "potensi_cocok"
+          : base;
   if (target === r.status) return null;
-  await changeReportStatus(client, r, target, null, AUTO_REASON);
+  const reason = r.done_claim || r.approved_claim || r.open_claim ? CLAIM_REASON : AUTO_REASON;
+  await changeReportStatus(client, r, target, null, reason);
   return target;
 }
 
@@ -301,7 +334,7 @@ export async function processReportChange(client: Queryable, reportId: string): 
   const tree = await loadLocationTree(client);
   const affected = await recomputeMatchesForReport(client, reportId, { config, tree });
   await notifyPendingMatches(client, config.minScore, affected);
-  for (const id of new Set(affected)) await recomputeReportStatus(client, id, config.minScore);
+  for (const id of sortIds(affected)) await recomputeReportStatus(client, id, config.minScore);
 }
 
 export interface RecomputeAllResult {

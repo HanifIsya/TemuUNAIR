@@ -42,15 +42,19 @@ describe("GET /api/meta", () => {
 });
 
 describe("GET /api/me/summary & PATCH /api/me/settings", () => {
-  it("ringkasan Maysha sesuai seed", async () => {
+  it("ringkasan konsisten dengan data klaim, percakapan, dan laporan (tidak bergantung urutan file uji)", async () => {
     const res = await api("GET", "/api/me/summary", { token: maysha.token });
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({
-      matched: expect.any(Number),
-      openClaims: 2, // KLM-0001 & KLM-0003 disetujui
-      activeConversations: 3,
-    });
-    expect(res.body.data.totalReports).toBe(res.body.data.lostReports + res.body.data.foundReports);
+    const s = res.body.data;
+    const claims = (await api("GET", "/api/me/claims?role=claimant&limit=100", { token: maysha.token })).body.data.items;
+    const convs = (await api("GET", "/api/conversations", { token: maysha.token })).body.data;
+    const reports = (await api("GET", "/api/me/reports?limit=100", { token: maysha.token })).body.data;
+    expect(s.openClaims).toBe(claims.filter((c: { status: string }) => ["menunggu_verifikasi", "disetujui"].includes(c.status)).length);
+    expect(s.openClaims).toBeGreaterThanOrEqual(2); // minimal KLM-0001 & KLM-0003 dari seed
+    expect(s.activeConversations).toBe(convs.filter((c: { locked: boolean }) => !c.locked).length);
+    expect(s.totalReports).toBe(reports.total);
+    expect(s.totalReports).toBe(s.lostReports + s.foundReports);
+    expect(s.completed).toBe(reports.items.filter((r: { status: string }) => r.status === "selesai").length);
   });
 
   it("preferensi notifikasi digabung, field asing → 422", async () => {

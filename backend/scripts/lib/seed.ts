@@ -1,6 +1,7 @@
 import { copyFile, mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
+import { OPENING_MESSAGE, SAFETY_MESSAGE } from "../../src/lib/conversations";
 import { recomputeAllMatches } from "../../src/lib/matching/engine";
 import { hashPassword } from "../../src/lib/password";
 
@@ -65,7 +66,14 @@ function wibDate(dayOffset: number): string {
 function wibAt(dayOffset: number, hhmm: string): Date {
   const { y, m, d } = wibToday();
   const [hh, mm] = hhmm.split(":").map(Number) as [number, number];
-  return new Date(Date.UTC(y, m, d + dayOffset, hh, mm) - WIB_OFFSET_MS);
+  const at = new Date(Date.UTC(y, m, d + dayOffset, hh, mm) - WIB_OFFSET_MS);
+  // Kejadian "hari ini" (atau lampau) tidak boleh jatuh di masa depan bila seed dijalankan pagi hari:
+  // padatkan ke satu jam terakhir sebelum sekarang dengan urutan tetap. Jadwal ke depan (offset > 0) dibiarkan.
+  if (dayOffset <= 0 && at.getTime() > Date.now() - 60_000) {
+    const endOfDay = Date.UTC(y, m, d + dayOffset, 23, 59) - WIB_OFFSET_MS;
+    return new Date(Date.now() - 60_000 - (endOfDay - at.getTime()) / 24);
+  }
+  return at;
 }
 
 // ---------------------------------------------------------------------------
@@ -310,7 +318,7 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
           r.status,
           r.adminNotes ?? null,
           r.depositor ?? null,
-          verified ? new Date(wibAt(r.day, r.time).getTime() + 2 * 3600_000) : null,
+          verified ? new Date(Math.min(wibAt(r.day, r.time).getTime() + 2 * 3600_000, Date.now() - 30_000)) : null,
           verified ? usr.admin : null,
           wibAt(r.day, r.time),
         ],
@@ -326,7 +334,7 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
         await c.query(
           `INSERT INTO report_status_history (report_id, from_status, to_status, changed_by_id, created_at)
            VALUES ($1, $2, $3, NULL, $4)`,
-          [rep[r.kode], initial, r.status, new Date(wibAt(r.day, r.time).getTime() + 3 * 3600_000)],
+          [rep[r.kode], initial, r.status, new Date(Math.min(wibAt(r.day, r.time).getTime() + 3 * 3600_000, Date.now() - 20_000))],
         );
       }
     };
@@ -611,7 +619,8 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
       );
       return convId;
     };
-    const opening = "Klaim kepemilikan disetujui. Percakapan ini dibuka untuk mengatur serah terima.";
+    // Sama dengan pesan sistem yang dibuat backend saat klaim disetujui (pembuka + panduan aman).
+    const opening = OPENING_MESSAGE;
     const convDimas = await addConversation(
       claimDimas,
       "TMU-2481",
@@ -620,11 +629,12 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
       "menunggu_jadwal",
       [
         [null, opening, wibAt(0, "10:20")],
+        [null, SAFETY_MESSAGE, wibAt(0, "10:20")],
         ["dimas", "Halo, saya menemukan AirPods di meja baca perpustakaan. Apakah ada ciri khusus?", wibAt(0, "10:24")],
         ["maysha", "Ada ukiran kecil “M” di bagian bawah casing. Bisa dicek?", wibAt(0, "10:26")],
         ["dimas", "Ada, cocok. Kita bisa atur serah terima di Pos Satpam Kampus B.", wibAt(0, "10:28")],
       ],
-      { lastReadIndex: 0 }, // 2 pesan Dimas belum dibaca
+      { lastReadIndex: 1 }, // 2 pesan Dimas belum dibaca
     );
     await addConversation(
       claimRani,
@@ -634,11 +644,12 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
       "aktif",
       [
         [null, opening, wibAt(-1, "14:05")],
+        [null, SAFETY_MESSAGE, wibAt(-1, "14:05")],
         ["rani", "Halo, saya melihat laporan tumbler biru milikmu.", wibAt(-1, "14:10")],
         ["rani", "Saya menemukan stiker kecil di bagian bawah. Apakah itu ciri barangmu?", wibAt(-1, "14:12")],
         ["maysha", "Betul, ada stiker berbentuk awan. Terima kasih sudah menghubungi.", wibAt(-1, "14:18")],
       ],
-      { lastReadIndex: 3 },
+      { lastReadIndex: 4 },
     );
     const convSatria = await addConversation(
       claimSatria,
@@ -648,10 +659,11 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
       "terjadwal",
       [
         [null, opening, wibAt(-3, "09:00")],
+        [null, SAFETY_MESSAGE, wibAt(-3, "09:00")],
         ["maysha", "Apakah kartu mahasiswa masih disimpan di kantor FISIP?", wibAt(-3, "09:12")],
         ["satria", "Masih. Saya sudah menjadwalkan penyerahan di Lobby FISIP pukul 14.00.", wibAt(-3, "09:18")],
       ],
-      { lastReadIndex: 1 }, // 1 pesan Satria belum dibaca
+      { lastReadIndex: 2 }, // 1 pesan Satria belum dibaca
     );
 
     // -- Serah terima ---------------------------------------------------------

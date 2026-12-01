@@ -117,3 +117,21 @@ export async function metaIds(token: string): Promise<MetaIds> {
 let uniq = 0;
 /** String unik untuk menandai data uji. */
 export const unique = (prefix: string) => `${prefix}-${Date.now().toString(36)}${(uniq++).toString(36)}`;
+
+/**
+ * Akses langsung ke database UJI — hanya untuk mensimulasikan waktu berlalu (mis. QR kedaluwarsa).
+ * Jangan dipakai untuk menyiapkan data yang seharusnya lewat API.
+ */
+export async function testDb<T>(fn: (c: import("pg").Client) => Promise<T>): Promise<T> {
+  const { Client } = await import("pg");
+  const c = new Client({ connectionString: inject("dbUrl") });
+  await c.connect();
+  try {
+    return await fn(c);
+  } finally {
+    await c.end();
+  }
+}
+
+/** Tanggal WIB (offset hari) 'YYYY-MM-DD'. */
+export const wibDate = (offsetDays = 0) => new Date(Date.now() + 7 * 3600_000 + offsetDays * 86_400_000).toISOString().slice(0, 10);

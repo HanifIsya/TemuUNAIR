@@ -13,6 +13,7 @@ declare module "vitest" {
   export interface ProvidedContext {
     baseUrl: string;
     jwtSecret: string;
+    dbUrl: string;
   }
 }
 
@@ -90,6 +91,7 @@ export default async function setup(project: TestProject) {
 
   project.provide("baseUrl", baseUrl);
   project.provide("jwtSecret", jwtSecret);
+  project.provide("dbUrl", dbUrl);
 
   return async () => {
     child?.kill();

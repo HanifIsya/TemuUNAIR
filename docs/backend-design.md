@@ -1,6 +1,6 @@
 # TemuUNAIR — Desain Backend
 
-> Status: **v1.2 — final untuk implementasi** (keputusan 1–17, lihat §6).
+> Status: **v1.3 — final untuk implementasi** (keputusan 1–22, lihat §6).
 > Kontrak endpoint rinci ada di [`api-contract.md`](./api-contract.md).
 
 Sumber: `README.md` §3–8 (§8 "Claim Verification and Handover" **terpotong di repo** — alur klaim
@@ -445,8 +445,11 @@ Route bertanda 🆕 belum ada di FE dan perlu ditambahkan pada fase integrasi (l
 | `dibatalkan` | Dibatalkan | `Cancelled` | Pelapor membatalkan |
 
 Aturan:
-- `potensi_cocok` … `terjadwal` adalah **status turunan**, dihitung ulang oleh
-  `recomputeReportStatus(reportId)` setiap ada perubahan match/klaim/serah terima.
+- `aktif`/`menunggu_klaim`/`tersimpan_lnf` … `terjadwal` adalah **status turunan**, dihitung ulang oleh
+  `recomputeReportStatus(reportId)` setiap ada perubahan match/klaim/serah terima, dengan prioritas:
+  klaim `selesai` → `selesai`; klaim `disetujui` → `terjadwal` (ada serah terima terjadwal) / `menunggu_pertemuan`;
+  klaim `menunggu_verifikasi` → `proses_verifikasi`; match ≥ minScore → `potensi_cocok`; selain itu status dasar.
+  Klaim "melibatkan" laporan bila `found_report_id` atau `lost_report_id`-nya laporan itu.
 - Laporan **lost** pengklaim (bila ditautkan di klaim) mengikuti status laporan found-nya mulai
   `proses_verifikasi` dan ikut `selesai` saat serah terima selesai.
 - `selesai`, `ditolak`, `dibatalkan` final; hanya admin wilayah yang bisa membuka kembali (wajib alasan).
@@ -486,7 +489,10 @@ Bila klaim yang disetujui dibatalkan, klaim tertahan kembali ke antrian verifika
 | `terjadwal` | Terjadwal | `JADWAL DISETUJUI` | Pihak lain menyetujui; pemilik bisa membuka QR |
 | `selesai` | Selesai | `VERIFIKASI BERHASIL` | QR pemilik dipindai penemu/admin, atau dicatat manual oleh admin |
 | `dibatalkan` | Dibatalkan | — | Ditolak/dibatalkan/diganti usulan baru |
-| `kedaluwarsa` | Kedaluwarsa | `QR … kedaluwarsa` | Lewat batas waktu tanpa pindai |
+| `kedaluwarsa` | Kedaluwarsa | `QR … kedaluwarsa` | **Lazy:** `terjadwal` lewat jadwal + 24 jam tanpa pindai, atau `menunggu_konfirmasi` yang jadwalnya sudah lewat — dievaluasi saat endpoint serah terima/percakapan dipanggil |
+
+Catatan: QR punya masa berlaku sendiri (30 menit sejak dibuka, token dirotasi tiap dibuka) — QR kedaluwarsa tidak
+mengubah status serah terima; pemilik cukup membuka QR lagi.
 
 ### 4.4 Inventory (`inventory_items.status`) — README §6.2.B
 
@@ -579,6 +585,25 @@ Lokasi simpan harus di wilayah admin (kecuali super admin).
    inventory `sudah_diambil`, **hanya percakapan ini** `selesai` + `locked_at` + pesan sistem; klaim
    terbuka lain → `ditolak` otomatis + notifikasi.
 
+**Penguncian & konkurensi.** Semua transaksi klaim/serah terima mengunci baris dengan urutan tetap:
+laporan (found + lost tertaut, `SELECT … FOR UPDATE` urut id menaik) → klaim → serah terima. Mesin matching juga
+mengunci laporan urut id. Dengan begitu dua approve bersamaan pada satu laporan diserialkan (yang kedua 409) dan dua
+pindai QR bersamaan diserialkan (yang kedua 422 `used`) tanpa deadlock. Matching untuk laporan yang menjadi
+`selesai` dijalankan setelah commit (hook) agar match-nya ditandai `diabaikan`.
+
+**Notifikasi chat** digabung: paling banyak satu notifikasi `chat` belum dibaca per percakapan per penerima
+(diperbarui ke pesan terbaru); `POST /conversations/{id}/read` ikut menandainya dibaca.
+
+**Dari polling ke realtime (nanti).** Saat ini FE melakukan polling `GET /conversations/{id}/messages?after=<id>`
+(mis. tiap 3–5 detik saat layar chat terbuka) dan `GET /notifications/unread-count`. Untuk pindah ke SSE/WebSocket:
+1. Tambah tabel/kanal event (mis. `LISTEN/NOTIFY` PostgreSQL `chat_<conversationId>` atau Redis pub/sub) dan
+   publikasikan event setelah commit di `POST messages`, perubahan serah terima, dan notifikasi.
+2. Sediakan `GET /api/conversations/{id}/stream` (SSE, `text/event-stream`, auth Bearer via query token sekali pakai)
+   yang mengirim event `message`/`handover`; Next.js route handler bisa mengembalikan `ReadableStream`. Untuk
+   WebSocket butuh server Node terpisah (Next.js route handler tidak mendukung upgrade).
+3. Bentuk payload event = DTO yang sama (`Message`, `Handover`), jadi FE cukup mengganti sumber data; endpoint
+   polling tetap ada sebagai fallback (mis. setelah reconnect, ambil `after=<id terakhir>`).
+
 ### 5.4 Pengambilan di kantor (barang `admin_titip`)
 Jalur utama sama dengan §5.3 (pemilik menunjukkan QR, admin memindai di layar `admin-retrieval`).
 Cadangan bila pemilik tidak bisa membuka QR: `POST /admin/inventory/{kode}/retrieval` dengan klaim
@@ -618,6 +643,11 @@ Kategori dan konfigurasi matching hanya boleh diubah **super admin**; status aku
 | 15 | Matching rule-v1: semantic leksikal (sinonim ID↔EN) sampai AI tersedia, `semanticMethod` dicatat jujur; visual `null` tanpa AI; pasangan < 40 tidak disimpan; laporan final → match `diabaikan`; notifikasi `match` sekali per pasangan bila kedua laporan terverifikasi & skor ≥ `minScore`. |
 | 16 | Middleware CORS memakai runtime **edge** (default), bukan `nodejs`: middleware Node meng-clone body request sehingga upload multipart besar kadang sampai ke handler tanpa field. `CORS_ORIGINS` tetap dibaca saat runtime. |
 | 17 | AiService: `POST /autofill` & `/embed`, timeout 5 detik, token opsional `AI_SERVICE_TOKEN`; semua kegagalan → fallback, tidak pernah melempar. |
+| 18 | Admin tidak mengajukan klaim (403). Untuk barang titipan, admin yang menyetujui klaim menjadi `holder` (lawan bicara pengklaim); untuk barang pengguna yang disengketakan, admin memutuskan tetapi lawan bicara tetap penemu. |
+| 19 | Saat sengketa/titipan, penemu tidak menerima bukti klaim maupun `referenceCiriKhusus`; klaim ditahan diberi flag `onHold`. |
+| 20 | Kedaluwarsa serah terima dievaluasi lazy (lihat §4.3); QR punya TTL 30 menit sendiri dan dirotasi tiap dibuka. |
+| 21 | Notifikasi chat digabung satu per percakapan per penerima; polling memakai `after=<id>` (SSE/WebSocket direncanakan, §5.3). |
+| 22 | Urutan kunci baris laporan → klaim → serah terima di semua transaksi terkait (anti race & anti deadlock). |
 
 ---
 

@@ -62,7 +62,9 @@ INV-082, INV-079; percakapan dengan Dimas/Rani/Satria; notifikasi), dengan penye
 - **Skor match tidak ditulis manual** — seed menjalankan mesin matching setelah data masuk. Hasil saat ini
   (leksikal, tanpa AI): AirPods TMU-2480↔2481 **93%** (FE: 95%), tumbler TMU-2474↔2475 **94%** (FE: 87%),
   tas TMU-2458↔2459 **95%** (FE: 91%). Notifikasi seed "Kecocokan baru …%" memakai angka hasil hitung.
-- Waktu dibuat relatif terhadap hari seed dijalankan (WIB).
+- Waktu dibuat relatif terhadap hari seed dijalankan (WIB). Kejadian "hari ini" yang jamnya belum lewat saat seed
+  dijalankan dipadatkan ke satu jam terakhir sebelum sekarang (tidak ada pesan/riwayat bertanggal di masa depan).
+- Setiap percakapan seed diawali pesan sistem yang sama dengan buatan backend (pembuka + panduan aman).
 - Gambar demo disalin dari `../assets/images` ke `storage/uploads`.
 
 ## Uji API (`npm run test:api`)
@@ -84,6 +86,11 @@ Cakupan saat ini:
   & nama publik "Dimas A." (detail, list, pencarian), filter/paginasi, edit/batal sesuai status, riwayat status, flag.
 - `uploads.test.ts` (Prompt 2): magic bytes (JPEG/PNG/WebP, teks berekstensi .png ditolak), batas 5 MB, berkas private
   hanya pengunggah/admin (lainnya 404), path traversal → 404, autofill `available:false`.
+- `claims-handover.test.ts` (Prompt 4): alur penuh laporan → klaim → approve → chat → jadwal → accept → QR → scan →
+  chat terkunci → rating; sengketa (penemu 403, admin memutuskan), klaim ditahan & kembali ke antrian setelah batal,
+  klaim tertahan ditolak otomatis; approve & scan bersamaan (hanya satu sukses); QR dirotasi/kedaluwarsa/pemindai lain;
+  kedaluwarsa lazy; referenceCiriKhusus tidak pernah ke pengklaim; lampiran chat private; retrieval manual admin.
+  Uji ini memakai koneksi langsung ke DB uji hanya untuk mensimulasikan waktu berlalu.
 - `matching.test.ts` (Prompt 3): match terbentuk saat pasangan dibuat, visibilitas sebelum/sesudah verifikasi,
   notifikasi sekali per pasangan, status potensi_cocok ⇄ aktif/menunggu_klaim, laporan dibatalkan → match diabaikan,
   detail match tanpa ciri khusus, skor & rekomendasi & `sort=score`, match-config (403/422, bobot & ambang), PATCH

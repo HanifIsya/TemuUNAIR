@@ -12,7 +12,7 @@ Konteks proyek untuk Claude Code. Taruh file ini di root repo `TemuUNAIR`.
 
 ## Aturan kerja
 - Jangan mengubah UI Flutter (`lib/screens`, `lib/app/widgets.dart`, `theme.dart`) kecuali di fase integrasi dan diminta eksplisit.
-- Kerjakan di branch `feat/backend`; commit kecil per fitur dengan pesan bahasa Indonesia yang jelas.
+- Kerjakan di branch `feat/backend`. JANGAN menjalankan git add/commit/push atau perintah git yang mengubah riwayat — commit dilakukan manual oleh tim. Di akhir tugas tampilkan file yang berubah + saran pesan commit tanpa Co-Authored-By/atribusi AI, lalu berhenti.
 - Setelah setiap fitur: jalankan `npm run typecheck`, `npm run build`, dan skrip uji (`npm run test:unit` + `npm run test:api`). Jangan bilang selesai kalau ada yang gagal.
 - Rahasia hanya di `backend/.env` (jangan di-commit). Sediakan `backend/.env.example`.
 

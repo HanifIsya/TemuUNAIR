@@ -1,7 +1,8 @@
 # TemuUNAIR — Kontrak API
 
-> Status: **v1.3** (diimplementasikan bertahap — Prompt 1: auth & profil; Prompt 2: meta, berkas, laporan, simpanan,
-> notifikasi, verifikasi/tolak admin; Prompt 3: matching, rekomendasi, admin matching, AiService). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
+> Status: **v1.4** (diimplementasikan bertahap — Prompt 1: auth & profil; Prompt 2: meta, berkas, laporan, simpanan,
+> notifikasi, verifikasi/tolak admin; Prompt 3: matching, rekomendasi, admin matching, AiService; Prompt 4: klaim, chat,
+> serah terima & QR, pengambilan manual admin). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
 > Field objek respons disamakan dengan `lib/app/models.dart` (camelCase) agar `fromJson` di Flutter
 > memetakan 1:1; field tambahan diberi tanda **(+)**.
 
@@ -236,6 +237,12 @@ Skor = Σ bobot × komponen / Σ bobot komponen yang tidak `null` (dibulatkan 0�
 | `claimant.*` untuk penemu | nama depan + inisial sebelum disetujui |
 
 `verifier`: `penemu` \| `admin`. `canReview` dihitung server (penemu non-sengketa, atau admin*).
+- `onHold: true` — klaim masih `menunggu_verifikasi` tetapi ada klaim LAIN yang `disetujui` untuk barang yang sama
+  (ditahan; approve → 409 sampai klaim itu dibatalkan, lalu ditolak otomatis bila serah terima selesai).
+- `canCancel` — pengklaim, saat `menunggu_verifikasi` atau `disetujui`.
+- Saat **sengketa** atau barang **titipan**, penemu/holder bukan verifikator: tidak menerima `proofText`,
+  `ciriAnswer`, `proofImages`, maupun `referenceCiriKhusus`.
+- Admin juga menerima `claimant.nimNip`.
 
 ### 1.9 `Handover`
 
@@ -498,7 +505,7 @@ Aturan visibilitas sama dengan di atas; selain itu 404.
 | `lostReportId` | opsional, laporan lost milik pengklaim |
 
 201 `{ "data": Claim }`.
-Error: 403 klaim laporan sendiri · 404 laporan tidak publik/bukan found · 409
+Error: 403 klaim laporan sendiri · 403 akun admin (admin tidak mengajukan klaim) · 404 laporan tidak publik/bukan found · 409
 `"Kamu sudah memiliki klaim yang sedang diproses untuk barang ini."` / `"Barang ini sedang dalam proses serah terima dengan pengklaim lain."` (ada klaim `disetujui`) / laporan final.
 Efek: laporan `proses_verifikasi`; bila klaim terbuka > 1 → semua `disputed=true`, verifikator = admin;
 notifikasi `claim` ke verifikator.
@@ -525,7 +532,7 @@ notifikasi ke pengklaim (dan klaim tertahan diberi tahu sedang ditahan).
 ```json
 { "note": "Ciri yang disebutkan tidak sesuai." }
 ```
-`note` wajib 5–500. 200 `Claim` (`ditolak`). Bila sisa klaim terbuka tinggal 1 dan laporan bukan
+`note` wajib 5–500. 200 `Claim` (`ditolak`). Klaim yang sedang **ditahan** juga boleh ditolak. Bila sisa klaim terbuka tinggal 1 dan laporan bukan
 `admin_titip`, `disputed` kembali `false` dan verifikator kembali ke penemu.
 
 ### `POST /claims/{kode}/cancel` — pengklaim
@@ -542,7 +549,11 @@ Percakapan **hanya dibuat sistem** saat klaim disetujui; tidak ada endpoint pemb
 ### `GET /conversations/{id}` — peserta → `Conversation` · 403 bukan peserta.
 
 ### `GET /conversations/{id}/messages` — peserta
-Query `before` (id pesan), `limit` (default 50). Urutan naik.
+Query `limit` (default 50, maks 100) dan salah satu dari:
+- tanpa parameter → `limit` pesan terbaru;
+- `before=<id>` → pesan lebih lama dari id itu (scroll ke atas); `hasMore` = masih ada yang lebih lama;
+- `after=<id>` → pesan baru setelah id itu (**polling**); `hasMore` = masih ada yang lebih baru.
+`before` + `after` bersamaan → 422. Urutan item selalu naik. Riwayat tetap bisa dibaca walau percakapan terkunci.
 `{ "data": { "items": [Message], "hasMore": false } }`
 
 ### `POST /conversations/{id}/messages` — peserta
@@ -551,9 +562,13 @@ Query `before` (id pesan), `limit` (default 50). Urutan naik.
 ```
 `text` 1–2000 (boleh kosong bila ada lampiran `purpose=chat`). 201 `Message`.
 **409** `{ "error": "Percakapan telah dikunci karena serah terima selesai." }` (atau `"…karena klaim dibatalkan."` untuk `ditutup`).
+Lampiran (`attachmentUploadId`) harus milik pengirim dengan `purpose=chat` (private: hanya kedua peserta & admin yang
+bisa membuka berkasnya). Notifikasi `chat` digabung: **paling banyak satu notifikasi belum dibaca per percakapan per
+penerima**; pesan berikutnya memperbarui judul/isi/waktu notifikasi itu, bukan membuat baru.
 
 ### `POST /conversations/{id}/read` — peserta
-`{ "lastMessageId": 3 }` → 204.
+`{ "lastMessageId": 3 }` → 204. 422 bila pesan bukan milik percakapan ini. Juga menandai notifikasi `chat`
+percakapan ini sebagai dibaca.
 
 ---
 
@@ -569,26 +584,44 @@ Tanggal+waktu di masa depan; `meetingLocationId` harus titik temu aktif; `note` 
 ### `GET /handovers/{kode}` — pihak terkait / admin → `Handover`
 
 ### `POST /handovers/{kode}/accept` — pihak yang tidak mengusulkan
-200 `Handover` (`terjadwal`).
+200 `Handover` (`terjadwal`). 403 bila penonton pengusul · 409 bila tidak lagi `menunggu_konfirmasi` atau jadwalnya
+sudah lewat.
 
 ### `POST /handovers/{kode}/reject` — pihak terkait
 ```json
 { "reason": "Saya ada kelas jam itu", "proposeNew": { "scheduledDate": "2025-10-13", "scheduledTime": "10:00", "meetingLocationId": 12 } }
 ```
-`proposeNew` opsional → yang lama `dibatalkan`, usulan baru `menunggu_konfirmasi`. 200 `Handover` terbaru.
+Boleh untuk status `menunggu_konfirmasi` (tolak usulan) maupun `terjadwal` (batalkan jadwal). `proposeNew` opsional
+→ yang lama `dibatalkan`, usulan baru `menunggu_konfirmasi` atas nama penolak. 200 `Handover` terbaru.
+
+**Kedaluwarsa (lazy):** setiap endpoint serah terima/percakapan mengevaluasi dulu — `terjadwal` yang lewat jadwal
++ 24 jam tanpa pindai, dan `menunggu_konfirmasi` yang jadwalnya sudah lewat → `kedaluwarsa` (percakapan kembali
+`aktif`, inventory kembali `menunggu_pengambilan`, pesan sistem di chat).
 
 ### `GET /handovers/{kode}/qr` — **pemilik** (`owner`)
 Hanya saat `terjadwal`. Setiap panggilan me-rotasi token (token lama gugur). Berlaku 30 menit.
 ```json
 { "data": { "handoverId": "TRX-UNAIR-90241", "qrPayload": "temuunair:v1:TRX-UNAIR-90241:Q2ZsT0x…", "expiresAt": "2025-10-12T06:30:00Z", "item": { "id": "TMU-2481", "name": "AirPods Pro Gen 2" } } }
 ```
-403 bukan pemilik · 409 bukan `terjadwal`.
+403 pihak lain (holder/admin) · 404 bukan pihak terkait · 409 bukan `terjadwal`. Format token: base64url 192 bit;
+yang disimpan hanya SHA-256-nya (`qr_token_hash`).
 
 ### `POST /handovers/scan` — **penemu** (`holder`) atau admin* wilayah barang
 ```json
-{ "qrPayload": "temuunair:v1:TRX-UNAIR-90241:Q2ZsT0x…" }
+{ "qrPayload": "temuunair:v1:TRX-UNAIR-90241:Q2ZsT0x…", "handoverId": "TRX-UNAIR-90241" }
 ```
+`handoverId` opsional: transaksi yang sedang dibuka pemindai; bila berbeda dengan isi QR → `wrong_transaction`.
 200 `{ "data": { "handover": Handover, "conversationLocked": true } }`.
+
+| `reason` | Arti |
+|---|---|
+| `invalid` | format salah, kode tidak dikenal, token tidak cocok (mis. QR lama setelah dirotasi), status bukan `terjadwal` |
+| `expired` | QR lewat 30 menit, atau serah terima sudah `kedaluwarsa` |
+| `used` | serah terima sudah `selesai` (pindai ulang / pindai bersamaan yang kalah) |
+| `wrong_transaction` | QR milik transaksi lain dari yang sedang dibuka |
+
+Otorisasi dicek **sebelum** validitas QR (pihak tak berhak selalu 403, tanpa mengetahui status QR). Pindai dijalankan
+dalam satu transaksi dengan kunci baris (laporan → serah terima); dua pindai bersamaan → satu 200, satu 422 `used`.
 422 `{ "error": "QR tidak valid", "details": { "reason": "expired" } }` — `invalid` \| `expired` \| `used` \| `wrong_transaction` (FE → `qr-error`).
 403 pemindai bukan holder/admin wilayah. Efek: backend-design §5.3 langkah 7.
 
@@ -708,7 +741,9 @@ Boleh dari status `menunggu_verifikasi`, `aktif`, `menunggu_klaim`, `potensi_coc
 | `note` | wajib 5–500 (alasan tidak memakai QR) |
 
 201 `{ "data": { "handover": Handover (method admin_manual, selesai), "inventory": InventoryItem (sudah_diambil) } }`.
-409 bila sudah diambil/selesai/tidak aktif.
+409 bila sudah diambil/selesai/tidak aktif, atau klaim belum `disetujui`. 422 bila klaim tidak terkait barang ini
+atau NIM/NIP berbeda. Serah terima aktif klaim itu dipakai bila ada; bila tidak, dibuat catatan serah terima baru
+(`method: admin_manual`). Efek sama dengan pindai QR (klaim & laporan selesai, chat dikunci, klaim lain ditolak).
 
 ### Klaim (admin)
 | Method | Path | Auth | Keterangan |
