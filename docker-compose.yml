@@ -1,0 +1,26 @@
+# PostgreSQL 16 untuk backend TemuUNAIR.
+# Port host default 5432. Jika port itu sudah dipakai (mis. PostgreSQL lokal),
+# jalankan dengan POSTGRES_PORT lain:  POSTGRES_PORT=5433 docker compose up -d
+# lalu sesuaikan DATABASE_URL di backend/.env.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: temuunair-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: temuunair
+      POSTGRES_PASSWORD: temuunair
+      POSTGRES_DB: temuunair
+      TZ: UTC
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - temuunair-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temuunair -d temuunair"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  temuunair-pgdata:

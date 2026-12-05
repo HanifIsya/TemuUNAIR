@@ -1,0 +1,18 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# rahasia
+.env
+.env.local
+.env.*.local
+
+# berkas unggahan (bukan bagian repo)
+storage/uploads/*
+!storage/uploads/.gitkeep
+storage/test-uploads/
+
+npm-debug.log*
+coverage/
+next-env.d.ts

@@ -33,6 +33,9 @@ migrate_working_dir/
 /build/
 /coverage/
 
+# Graphify output
+graphify-out/
+
 # Symbolication related
 app.*.symbols
 
