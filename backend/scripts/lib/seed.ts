@@ -78,12 +78,13 @@ function wibAt(dayOffset: number, hhmm: string): Date {
 
 // ---------------------------------------------------------------------------
 
-export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Promise<void> {
-  const log = opts.log ?? (() => {});
+/**
+ * Salin gambar demo ke storage unggahan (idempoten). Dipakai seed dan bootstrap deploy:
+ * filesystem Render bersifat ephemeral, jadi gambar demo disalin ulang setiap boot.
+ */
+export async function copySeedImages(opts: SeedOptions = {}): Promise<Record<string, number>> {
   const assetsDir = opts.assetsDir ?? path.resolve(process.cwd(), "../assets/images");
   const storageDir = opts.storageDir ?? path.resolve(process.cwd(), "storage/uploads");
-
-  // Salin gambar demo ke storage (idempoten).
   await mkdir(storageDir, { recursive: true });
   const imageSizes: Record<string, number> = {};
   for (const img of Object.values(IMAGES)) {
@@ -92,6 +93,15 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
     await copyFile(src, dest);
     imageSizes[img.key] = (await stat(dest)).size;
   }
+  return imageSizes;
+}
+
+export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Promise<void> {
+  const log = opts.log ?? (() => {});
+  const storageDir = opts.storageDir ?? path.resolve(process.cwd(), "storage/uploads");
+
+  // Salin gambar demo ke storage (idempoten).
+  const imageSizes = await copySeedImages({ ...opts, storageDir });
 
   const [userHash, adminHash] = await Promise.all([
     hashPassword(DEMO_PASSWORDS.user),

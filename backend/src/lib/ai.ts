@@ -14,6 +14,8 @@ const AutofillResponse = z.object({
   category: z.string().trim().max(60).nullable().optional(),
   color: z.string().trim().max(40).nullable().optional(),
   attributes: z.array(z.string().max(60)).max(20).optional().default([]),
+  /** Deskripsi hasil analisis CLIP (bila layanan menyediakannya). */
+  description: z.string().trim().max(500).nullable().optional(),
   confidence: z.number().min(0).max(1).nullable().optional(),
 });
 export type AiAutofill = z.infer<typeof AutofillResponse>;
@@ -61,6 +63,20 @@ async function post<S extends z.ZodType>(path: string, body: unknown, schema: S)
 /** POST {AI_SERVICE_URL}/autofill — saran nama/kategori/warna dari foto barang. */
 export function aiAutofill(imageUrl: string): Promise<AiAutofill | null> {
   return post("/autofill", { imageUrl }, AutofillResponse);
+}
+
+/**
+ * Deskripsi siap-cari dari hasil YOLO (objek) + CLIP (atribut visual).
+ * Memakai `description` yang diberikan layanan bila ada; jika tidak, susun dari
+ * nama + warna + atribut (mis. "Dompet, warna hitam, kulit, zipper").
+ */
+export function composeDescription(ai: AiAutofill): string {
+  if (ai.description) return ai.description;
+  const parts: string[] = [];
+  if (ai.name) parts.push(ai.name);
+  if (ai.color) parts.push(`warna ${ai.color}`);
+  parts.push(...(ai.attributes ?? []));
+  return parts.join(", ").trim();
 }
 
 /** POST {AI_SERVICE_URL}/embed — embedding teks (nama + deskripsi) dan/atau gambar. */

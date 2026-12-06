@@ -364,7 +364,7 @@ Route bertanda 🆕 belum ada di FE dan perlu ditambahkan pada fase integrasi (l
 | Route | Widget | Data tampil / input | Endpoint |
 |---|---|---|---|
 | `home` | `UserHome` | Sapaan, badge notifikasi, rekomendasi, baru dilaporkan, kategori | `GET /me`, `GET /notifications/unread-count`, `GET /reports/recommendations`, `GET /reports?sort=recent`, `GET /meta` |
-| `search`, `search:<q>` | `SearchPage` | Query, filter jenis/kategori/warna/lokasi/tanggal, sort, hasil + skor | `GET /reports?...`, `GET /meta`. Pencarian terbaru disimpan lokal di perangkat. |
+| `search`, `search:<q>` | `SearchPage` | Query, filter jenis/kategori/warna/lokasi/tanggal, sort, hasil + skor | `GET /reports/search?...` (pencocokan deskripsi, §5.1.1), `GET /reports?...` (feed/filter), `GET /meta`. Pencarian terbaru disimpan lokal di perangkat. |
 | `my-reports` | `MyReports` | Statistik, tab Semua/Hilang/Ditemukan, edit, batalkan | `GET /me/reports`, `GET /me/summary`, `POST /reports/{kode}/cancel` |
 | `my-lost`, `my-found` | `GenericUserPage` | Laporan sendiri per jenis | `GET /me/reports?type=` |
 | `report` | `ReportChoice` | Pilih jenis | — |
@@ -564,6 +564,30 @@ pengguna (`POST /admin/inventory`) langsung mengikuti tahap klaimnya (tersimpan 
 7. **Layanan AI** (opsional, `AI_SERVICE_URL`): embedding teks & foto diminta saat laporan dibuat/diubah; gagal/timeout
    5 detik → tetap leksikal & `visual = null`. Kontrak: api-contract §10.
 
+### 5.1.1 Pencarian barang (deskripsi bebas & foto referensi)
+
+Dua cara mencari barang. Keduanya hanya memakai data **publik** (nama, deskripsi, kategori, warna,
+lokasi) — `ciri_khusus`/`nomor_seri` tidak pernah jadi input maupun hasil.
+
+1. **Deskripsi bebas — TF-IDF leksikal** (`GET /reports/search?q=…`, `src/lib/matching/search.ts`).
+   Kueri dipecah menjadi token kanonik (stopword ID/EN dibuang, sinonim ID↔EN + frasa dinormalkan:
+   `wallet`↔`dompet`, `kartu tanda mahasiswa`↔`ktm`), lalu setiap laporan publik dinilai TF-IDF:
+   token yang jarang muncul di korpus berbobot lebih besar; frasa utuh pada nama+deskripsi dapat bonus
+   kecil. Hasil diurutkan menurut relevansi (`searchScore` 0–100) atau terbaru (`sort=recent`).
+   Deterministik & offline — tanpa layanan AI (embedding AI tetap dipakai untuk pencocokan laporan
+   hilang ↔ temuan, `score.semantic`). Peringkat dihitung atas **seluruh** laporan yang cocok:
+   tahap 1 mengambil kolom ringan (tanpa embedding) + `total`, tahap 2 mengambil baris lengkap hanya
+   untuk halaman yang diminta, sehingga paginasi konsisten dan memori tetap kecil.
+2. **Foto referensi — YOLO + CLIP** (`POST /ai/search-by-photo`). Penemu mengunggah foto referensi
+   (`purpose=report`, publik agar bisa diunduh layanan AI); layanan AI memcrop objek dengan YOLO dan
+   mendeteksi isi/atribut dengan CLIP; hasilnya disusun menjadi deskripsi (field `description` dari
+   layanan, atau dirakit dari `name`+`color`+`attributes`), lalu deskripsi itu dipakai sebagai kueri
+   pencarian (#1). Tanpa `AI_SERVICE_URL` / layanan gagal / timeout → `available:false` (tidak pernah
+   berpura-pura). Hasil tetap hanya rekomendasi, bukan bukti kepemilikan.
+
+`GET /reports?q=` tetap dipertahankan sebagai pencarian substring persis (feed/filter cepat);
+halaman pencarian memakai `GET /reports/search`.
+
 ### 5.2 Barang titipan admin (README §6.2)
 `POST /admin/reports {type:'found', source:'admin_titip', storage:{…}}` → satu transaksi DB:
 `reports` (`tersimpan_lnf`, langsung terverifikasi) + `inventory_items` (`tersimpan`) +
@@ -676,6 +700,7 @@ Verifikasi lewat `/verify`; status turunan diatur sistem (409); `selesai` tidak 
 | 25 | Inventory manual hanya `selesai`/`tidak_aktif`; `tidak_aktif` menutup laporan terkait (§4.4). |
 | 26 | Slug kategori dibentuk dari nama saat dibuat dan tidak berubah; tidak ada hapus kategori. |
 | 27 | Detail pengguna admin memuat kontak; daftar tidak (privasi). Rating pengguna = rata-rata rating serah terima sebagai pemegang barang. |
+| 28 | Pencarian barang punya dua metode: (a) deskripsi bebas dinilai TF-IDF leksikal + sinonim/frasa ID↔EN (`GET /reports/search`, offline & deterministik); (b) foto referensi → YOLO crop + CLIP deskripsi → deskripsi dipakai sebagai kueri (a) (`POST /ai/search-by-photo`). Keduanya hanya memakai data publik; `searchScore` 0–100 menyatakan relevansi. |
 
 ---
 

@@ -1,8 +1,9 @@
 # TemuUNAIR — Kontrak API
 
-> Status: **v1.5 — semua endpoint terimplementasi** (kecuali ekspor analitik → 501, fase akhir) (diimplementasikan bertahap — Prompt 1: auth & profil; Prompt 2: meta, berkas, laporan, simpanan,
+> Status: **v1.7 — semua endpoint terimplementasi** (kecuali ekspor analitik → 501, fase akhir) (diimplementasikan bertahap — Prompt 1: auth & profil; Prompt 2: meta, berkas, laporan, simpanan,
 > notifikasi, verifikasi/tolak admin; Prompt 3: matching, rekomendasi, admin matching, AiService; Prompt 4: klaim, chat,
-> serah terima & QR, pengambilan manual admin; Prompt 5: fitur admin sisanya). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
+> serah terima & QR, pengambilan manual admin; Prompt 5: fitur admin sisanya; Prompt 6: pencarian deskripsi (TF-IDF),
+> pencarian lewat foto referensi (YOLO + CLIP), sort & paginasi konsisten). Desain data, status, dan alur: [`backend-design.md`](./backend-design.md).
 > Field objek respons disamakan dengan `lib/app/models.dart` (camelCase) agar `fromJson` di Flutter
 > memetakan 1:1; field tambahan diberi tanda **(+)**.
 
@@ -56,7 +57,8 @@ dengan `canManage` atas entitas (wilayah atau super admin) · `super` = super ad
   "occurredTime": "09:40",
   "createdAt": "2025-10-12T02:45:11Z",
   "isMine": false,
-  "isSaved": true
+  "isSaved": true,
+  "searchScore": 87
 }
 ```
 
@@ -65,6 +67,7 @@ dengan `canManage` atas entitas (wilayah atau super admin) · `super` = super ad
 | `color` | Label warna; bila `colorCode = "lainnya"` berisi teks `colorOther`. |
 | `date` | `d MMM yyyy, HH.mm` WIB (tanpa jam bila `occurredTime` null). |
 | `score` | Skor match tertinggi (≥ `minScore`, match tidak `diabaikan`, laporan lawan belum final) yang **relevan bagi penonton**: laporan milik sendiri → match dengan laporan lawan yang sudah terverifikasi; laporan orang lain → match dengan laporan milik penonton; admin → match apa pun. Selain itu `null`. |
+| `searchScore` | **(+)** Relevansi pencarian deskripsi 0–100 (TF-IDF leksikal). Terisi hanya pada `GET /reports/search` & `POST /ai/search-by-photo`; di endpoint lain `null`. |
 | `owner` | Nama tampilan pelapor: nama depan + inisial. `admin_titip` → `"Admin L&F"`. Admin melihat nama lengkap. |
 | `source` | `user` \| `admin_titip`. |
 | `adminNotes` | Hanya terisi untuk admin. |
@@ -389,6 +392,35 @@ Visibilitas ditentukan server: `report`/`avatar` → `public`; `claim_proof`/`ch
   `{ "data": { "available": false, "suggestions": null } }`. Tidak pernah berpura-pura; tidak wajib untuk membuat laporan.
 - 404 bila berkas tidak ada/tidak boleh diakses; 422 bila berkas private (auto-fill hanya untuk foto `purpose=report`).
 
+### `POST /ai/search-by-photo` — user
+```json
+{ "uploadId": 55, "type": "found", "page": 1, "limit": 20 }
+```
+Metode ML #2 — cari barang lewat **foto referensi**. Alur: foto → layanan AI (YOLO memcrop objek,
+CLIP mendeteksi isi → deskripsi) → deskripsi dipakai sebagai kueri pencarian deskripsi (metode #1).
+
+200 bila layanan AI menjawab:
+```json
+{
+  "data": {
+    "available": true,
+    "description": "Dompet, warna hitam, kulit, zipper",
+    "attributes": ["kulit", "zipper"],
+    "confidence": 0.82,
+    "results": { "items": [ /* Report, dengan searchScore */ ], "page": 1, "limit": 20, "total": 3, "method": "lexical" }
+  }
+}
+```
+| Field | Keterangan |
+|---|---|
+| `uploadId` | id unggahan `purpose=report` (publik) yang boleh diakses penonton — dipakai sebagai foto referensi. |
+| `type` | `lost` \| `found`; default `found` (pencari mencari barang yang **ditemukan**). |
+| `description` | Deskripsi hasil analisis YOLO+CLIP; bila layanan tidak mengirim `description`, backend menyusunnya dari `name` + `color` + `attributes`. Dipakai sebagai kueri pencarian. |
+| `results` | Hasil pencarian deskripsi dengan bentuk yang sama seperti `GET /reports/search`. |
+| `available` | `false` bila `AI_SERVICE_URL` kosong / layanan gagal / timeout → `{ "data": { "available": false, "description": null, "attributes": [], "confidence": null, "results": null } }`. Tidak pernah berpura-pura. |
+- 404 bila berkas tidak ada/tidak boleh diakses; 422 bila berkas private atau body tidak valid.
+- Hasil hanya **rekomendasi** — bukan bukti kepemilikan.
+
 ---
 
 ## 4. Laporan (user)
@@ -406,6 +438,37 @@ Hanya status publik (bukan `menunggu_verifikasi`/`ditolak`/`dibatalkan`).
 | `sort` | `recent` (default) \| `score` (skor relevan bagi penonton menurun, `null` di belakang, lalu terbaru) |
 
 200 list `Report`.
+
+### `GET /reports/search` — user
+Pencarian **deskripsi** (metode ML #1). `q` = teks bebas yang ditulis penemu barang
+("dompet kulit cokelat ada kartu atm"), minimal 2 karakter.
+
+| Query | Keterangan |
+|---|---|
+| `q` | wajib, 2–200 karakter. Bebas — boleh kata kunci, nama barang, warna, atau kalimat deskripsi. |
+| `type`, `categoryId`, `colorCode`, `locationId`, `dateFrom`, `dateTo`, `status` | filter (sama seperti `GET /reports`) |
+| `sort` | `relevance` (default) = skor TF-IDF menurun; `recent` = laporan terbaru dulu (skor tetap dihitung). |
+| `page`, `limit` | paginasi (default 1 / 20, maks 100) |
+
+Cara kerja: kueri dipecah menjadi token kanonik (stopword ID/EN dibuang, sinonim ID↔EN dan
+frasa dinormalkan: `wallet`↔`dompet`, `kartu tanda mahasiswa`↔`ktm`), lalu setiap laporan publik
+dinilai dengan **TF-IDF** (token yang jarang muncul di korpus berbobot lebih besar; frasa utuh
+pada nama+deskripsi mendapat bonus kecil). Hasil diurutkan menurut relevansi (default) atau
+terbaru (`sort=recent`).
+
+200:
+```json
+{ "data": { "items": [ /* Report + searchScore 0–100 */ ], "page": 1, "limit": 20, "total": 7, "method": "lexical" } }
+```
+- `method` = `"lexical"` — peringkat memakai TF-IDF leksikal, **tanpa** layanan AI (deterministik & offline).
+  Embedding AI dipakai untuk pencocokan laporan hilang ↔ temuan (`score.semantic`), bukan untuk peringkat pencarian.
+- Hanya laporan **publik**; `ciri_khusus`/`nomor_seri` tidak pernah menjadi input (tidak bisa dicari, tidak ikut skoring).
+- `total` = jumlah seluruh laporan yang cocok; `items` = halaman dari **seluruh** kandidat yang diranking
+  (tidak ada batas 200 — kandidat diambil sebagai kolom ringan, baris lengkap hanya untuk halaman yang diminta).
+- `q` yang hanya berisi stopword (mis. "yang dan") → 200 dengan `total: 0`.
+
+> `GET /reports?q=` tetap tersedia sebagai pencarian cepat substring persis (filter/feed).
+> Halaman pencarian memakai `GET /reports/search` agar deskripsi bebas ikut dicocokkan.
 
 ### `GET /reports/recommendations` — user → list `Report` milik **orang lain** (terverifikasi, belum final) yang cocok ≥ `minScore` dengan laporan penonton, urut `score` menurun. Paginasi `page`/`limit`.
 
@@ -887,20 +950,25 @@ Gambar dikirim sebagai URL publik backend (`{APP_URL}/uploads/{fileKey}`, visibi
 mengunduhnya (GET tanpa auth).
 
 ### `POST {AI_SERVICE_URL}/autofill`
+Dipakai oleh dua alur: auto-fill form laporan (`POST /ai/autofill`) dan pencarian lewat foto
+referensi (`POST /ai/search-by-photo`). Alur internal layanan AI yang diharapkan: **YOLO** memcrop
+objek barang dari foto, lalu **CLIP** mengenali isi/ atribut crop tersebut.
+
 Request:
 ```json
 { "imageUrl": "http://localhost:3000/uploads/7f3c9a1e.jpg" }
 ```
 Response 200 (semua field opsional/nullable kecuali tipe):
 ```json
-{ "name": "AirPods Pro Gen 2", "category": "Elektronik", "color": "white", "attributes": ["casing putih", "earbuds"], "confidence": 0.82 }
+{ "name": "AirPods Pro Gen 2", "category": "Elektronik", "color": "white", "attributes": ["casing putih", "earbuds"], "description": "AirPods Pro putih dengan casing dan dua earbuds", "confidence": 0.82 }
 ```
 | Field | Tipe | Catatan |
 |---|---|---|
 | `name` | string ≤ 120 \| null | Nama/jenis barang (hasil YOLO/klasifikasi) |
 | `category` | string ≤ 60 \| null | Sebaiknya salah satu nama kategori di `GET /api/meta` (Elektronik, Dokumen, …) |
 | `color` | string ≤ 40 \| null | Bebas (ID/EN); backend memetakan ke kode warna |
-| `attributes` | string[] (≤ 20, masing-masing ≤ 60) | Atribut visual lain |
+| `attributes` | string[] (≤ 20, masing-masing ≤ 60) | Atribut visual lain (hasil CLIP) |
+| `description` | string ≤ 500 \| null | Deskripsi siap-cari hasil CLIP. Bila diberikan, dipakai apa adanya sebagai kueri pencarian foto referensi; bila tidak, backend menyusunnya dari `name` + `color` + `attributes`. |
 | `confidence` | number 0–1 \| null | |
 
 ### `POST {AI_SERVICE_URL}/embed`
@@ -981,3 +1049,5 @@ Untuk perbandingan yang bermakna, kedua embedding pada satu komponen harus beras
 | 51 | GET | `/admin/analytics` · `/admin/analytics/export` | admin |
 | 52 | GET | `/admin/activity-logs` | admin |
 | 53 | GET / PATCH | `/admin/flags` · `/admin/flags/{id}` | admin · admin* |
+| 54 | GET | `/reports/search` | user |
+| 55 | POST | `/ai/search-by-photo` | user |

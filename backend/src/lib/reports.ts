@@ -199,8 +199,9 @@ function ownerName(r: ReportRow, viewer: UserRow): string {
   return publicName(r.reporter_name);
 }
 
-/** Bentuk `Report` (api-contract §1.1). Tidak pernah memuat ciri_khusus/nomor_seri. */
-export function toReportDto(r: ReportRow, viewer: UserRow) {
+/** Bentuk `Report` (api-contract §1.1). Tidak pernah memuat ciri_khusus/nomor_seri.
+ *  `searchScore` = relevansi pencarian deskripsi 0–100 (null di luar endpoint pencarian). */
+export function toReportDto(r: ReportRow, viewer: UserRow, searchScore: number | null = null) {
   const isAdmin = viewer.role === "admin";
   return {
     id: r.kode,
@@ -228,6 +229,7 @@ export function toReportDto(r: ReportRow, viewer: UserRow) {
     createdAt: r.created_at.toISOString(),
     isMine: r.reporter_id === viewer.id,
     isSaved: r.is_saved,
+    searchScore,
   };
 }
 

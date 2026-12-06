@@ -2,6 +2,8 @@
  * Kemiripan leksikal (pengganti sementara NLP semantic similarity selama layanan AI belum ada).
  * Tokenisasi → buang stopword ID/EN → normalisasi sinonim ID↔EN ke satu bentuk kanonik.
  * Fungsi murni, tanpa akses DB.
+ * `expandTokens` juga memberi permukaan sinonim tiap token — dipakai untuk memperluas
+ * kueri pencarian deskripsi (lihat `matching/search.ts`).
  */
 
 /** Frasa multi-kata → token kanonik (dicocokkan sebelum tokenisasi, frasa terpanjang dulu). */
@@ -106,13 +108,33 @@ const STOPWORDS = new Set([
   "the", "a", "an", "of", "with", "in", "on", "at", "and", "or", "my", "is", "was", "color", "colour",
 ]);
 
-function applyPhrases(text: string): string {
-  let out = ` ${text} `;
-  for (const phrase of Object.keys(PHRASES).sort((a, b) => b.length - a.length)) {
-    out = out.split(` ${phrase} `).join(` ${PHRASES[phrase]} `);
+/** Token kanonik dari satu permukaan (kata atau frasa). */
+function canonicalOf(token: string): string {
+  return SYNONYMS[token] ?? token;
+}
+
+/**
+ * Permukaan yang mungkin ditulis manusia untuk satu token kanonik:
+ * sinonim ID↔EN, frasa, dan bentuk kanonik. Dipakai untuk memperluas kueri
+ * pencarian ("black wallet" → "dompet") tanpa memanggil layanan AI.
+ */
+const VARIANTS: Map<string, string[]> = (() => {
+  const m = new Map<string, Set<string>>();
+  const add = (surface: string, canonical: string) => {
+    const canon = canonicalOf(canonical);
+    const set = m.get(canon) ?? new Set<string>();
+    set.add(surface);
+    m.set(canon, set);
+  };
+  for (const [surface, canonical] of Object.entries(PHRASES)) add(surface, canonical);
+  for (const [surface, canonical] of Object.entries(SYNONYMS)) add(surface, canonical);
+  const out = new Map<string, string[]>();
+  for (const [canon, set] of m) {
+    set.add(canon);
+    out.set(canon, [...set].filter((s) => !STOPWORDS.has(s)));
   }
   return out;
-}
+})();
 
 /** Huruf kecil, buang tanda baca, gabung tanda hubung jadi spasi. */
 export function normalizeText(text: string): string {
@@ -126,19 +148,51 @@ export function normalizeText(text: string): string {
     .trim();
 }
 
-/** Token kanonik unik dari teks bebas. */
-export function tokenize(text: string): string[] {
-  const phrased = applyPhrases(normalizeText(text));
-  const out = new Set<string>();
-  for (let raw of phrased.split(" ")) {
+export interface TokenGroup {
+  /** Token kanonik (mis. "dompet"). */
+  canonical: string;
+  /** Permukaan yang boleh ditulis orang (mis. "wallet", "purse", "tempat kartu"). */
+  variants: string[];
+}
+
+/**
+ * Token kanonik + permukaan sinonimnya dari teks bebas.
+ * Frasa dicocokkan lebih dulu (frasa terpanjang dulu), lalu kata per kata.
+ */
+export function expandTokens(text: string): TokenGroup[] {
+  const groups = new Map<string, Set<string>>();
+  const push = (canonical: string, surface: string) => {
+    const set = groups.get(canonical) ?? new Set<string>();
+    set.add(surface);
+    groups.set(canonical, set);
+  };
+
+  let rest = ` ${normalizeText(text)} `;
+  for (const phrase of Object.keys(PHRASES).sort((a, b) => b.length - a.length)) {
+    const p = normalizeText(phrase);
+    if (!rest.includes(` ${p} `)) continue;
+    rest = rest.split(` ${p} `).join(" ");
+    push(canonicalOf(PHRASES[phrase]!), p);
+  }
+
+  for (let raw of rest.split(" ")) {
     if (!raw) continue;
     if (raw.length > 5 && raw.endsWith("nya")) raw = raw.slice(0, -3); // "dompetnya" → "dompet"
     if (STOPWORDS.has(raw) && !SYNONYMS[raw]) continue;
-    const canon = SYNONYMS[raw] ?? raw;
-    if (canon.length < 2) continue;
-    out.add(canon);
+    const canonical = canonicalOf(raw);
+    if (canonical.length < 2) continue;
+    push(canonical, raw);
   }
-  return [...out];
+
+  return [...groups].map(([canonical, surfaces]) => ({
+    canonical,
+    variants: [...new Set([...(VARIANTS.get(canonical) ?? []), ...surfaces])].filter((v) => !STOPWORDS.has(v)),
+  }));
+}
+
+/** Token kanonik unik dari teks bebas. */
+export function tokenize(text: string): string[] {
+  return expandTokens(text).map((g) => g.canonical);
 }
 
 function intersectionSize(a: string[], b: string[]): number {
