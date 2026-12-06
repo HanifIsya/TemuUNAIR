@@ -12,8 +12,10 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request as FastAPIRequest
+from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
+from file_store import create_storage_router
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 20_000_000
@@ -88,6 +90,19 @@ COLORS = [
     ("pink", "merah muda"),
     ("purple", "ungu"),
 ]
+
+# COCO furniture/animals/people must not become the crop of a lost personal item.
+ITEM_DETECTIONS = {
+    "backpack", "umbrella", "handbag", "tie", "suitcase", "bottle", "cup",
+    "laptop", "mouse", "remote", "keyboard", "cell phone", "book", "clock", "teddy bear",
+}
+
+
+def confidence_threshold(name: str) -> float:
+    value = float(os.getenv(name, "0.5"))
+    if not 0 <= value <= 1:
+        raise RuntimeError(f"{name} harus antara 0 dan 1.")
+    return value
 
 
 class StrictModel(BaseModel):
@@ -206,8 +221,19 @@ def require_token(authorization: str | None = Header(default=None)) -> None:
     if not expected:
         raise HTTPException(status_code=503, detail="AI_SERVICE_TOKEN belum dikonfigurasi.")
     supplied = authorization.removeprefix("Bearer ") if authorization else ""
-    if not authorization or not authorization.startswith("Bearer ") or not hmac.compare_digest(supplied, expected):
+    if not authorization or not authorization.startswith("Bearer ") or not hmac.compare_digest(supplied.encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="Token layanan AI tidak valid.")
+
+
+def require_capacity(request: FastAPIRequest):
+    # Reject overload before downloading images, instead of queuing on the model lock.
+    capacity = request.app.state.capacity
+    if not capacity.acquire(blocking=False):
+        raise HTTPException(status_code=503, detail="Layanan AI sedang sibuk. Coba lagi.", headers={"Retry-After": "1"})
+    try:
+        yield
+    finally:
+        capacity.release()
 
 
 class VisionModel:
@@ -226,6 +252,13 @@ class VisionModel:
         self.text_model = SentenceTransformer(TEXT_MODEL_ID, device="cpu")
         self.detector = YOLO(YOLO_MODEL_ID)
         self.lock = threading.Lock()
+        self.min_item_confidence = confidence_threshold("AI_MIN_ITEM_CONFIDENCE")
+        self.min_color_confidence = confidence_threshold("AI_MIN_COLOR_CONFIDENCE")
+        suggest_color = os.getenv("AI_SUGGEST_COLOR", "false")
+        if suggest_color not in {"true", "false"}:
+            raise RuntimeError("AI_SUGGEST_COLOR harus true atau false.")
+        # Color trial precision was only 3/6: manual color remains the production default.
+        self.suggest_color = suggest_color == "true"
         self.model_label = f"text:{TEXT_MODEL_ID.rsplit('/', 1)[-1]};image:{CLIP_MODEL_ID.rsplit('/', 1)[-1]}"
         if len(self.model_label) > 100:
             raise RuntimeError("Nama model gabungan melebihi batas kontrak 100 karakter.")
@@ -233,6 +266,9 @@ class VisionModel:
         self.items = ITEMS
         self.item_features = self._encode_clip_text([f"a photo of {prompt}" for prompt, _, _ in ITEMS])
         self.color_features = self._encode_clip_text([f"a photo of a {color} object" for color, _ in COLORS])
+        self.object_color_features = self._encode_clip_text([
+            f"a photo of a {color} {prompt}" for prompt, _, _ in ITEMS for color, _ in COLORS
+        ]).reshape(len(ITEMS), len(COLORS), -1) if self.suggest_color else None
         self.scale = float(self.clip.logit_scale.exp().item())
         self.text_model.encode(["warmup"], normalize_embeddings=True, convert_to_numpy=True)
         sample = Image.new("RGB", (224, 224))
@@ -257,11 +293,13 @@ class VisionModel:
         for box in boxes:
             class_id = int(box.cls[0].item())
             label = str(result.names.get(class_id, "")).lower()
-            if label == "person":
+            if label not in ITEM_DETECTIONS:
                 continue
             x1, y1, x2, y2 = (int(v) for v in box.xyxy[0].tolist())
             area = max(0, x2 - x1) * max(0, y2 - y1)
             confidence = float(box.conf[0].item())
+            if confidence < 0.35 or area < image.width * image.height * 0.04:
+                continue
             candidates.append((confidence * (area / max(1, image.width * image.height)) ** 0.5, x1, y1, x2, y2))
 
         if not candidates:
@@ -286,10 +324,18 @@ class VisionModel:
             crop = self._crop_object(image)
             features = self._image_features(crop)
             item_index, confidence = self._best(features, self.item_features)
-            color_index, color_confidence = self._best(features, self.color_features)
+
+            if confidence < self.min_item_confidence or item_index == len(self.items) - 1:
+                return {
+                    "name": None, "category": None, "color": None, "attributes": [],
+                    "description": None, "confidence": round(confidence, 4),
+                }
 
             _, name, category = self.items[item_index]
-            color = COLORS[color_index][1] if color_confidence >= 0.14 else None
+            color = None
+            if self.suggest_color:
+                color_index, color_confidence = self._best(features, self.object_color_features[item_index])
+                color = COLORS[color_index][1] if color_confidence >= self.min_color_confidence else None
             attributes = [f"warna {color}"] if color else []
             description = name + (f" berwarna {color}" if color else "")
             return {
@@ -318,6 +364,7 @@ class VisionModel:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.capacity = threading.BoundedSemaphore(1)
     if os.getenv("AI_SKIP_MODEL_LOAD") != "1":
         token = os.getenv("AI_SERVICE_TOKEN", "")
         if len(token) < 32:
@@ -326,17 +373,20 @@ async def lifespan(app: FastAPI):
             raise RuntimeError("AI_ALLOWED_IMAGE_HOSTS wajib diisi.")
         app.state.vision = VisionModel()
     yield
+    app.state.vision = None
 
 
 app = FastAPI(title="TemuUNAIR AI Service", version="1.0.0", lifespan=lifespan)
+app.include_router(create_storage_router(require_token))
 
 
 @app.get("/health")
-def health(request: FastAPIRequest) -> dict:
-    return {"ok": True, "ready": getattr(request.app.state, "vision", None) is not None}
+def health(request: FastAPIRequest) -> JSONResponse:
+    ready = getattr(request.app.state, "vision", None) is not None
+    return JSONResponse({"ok": ready, "ready": ready}, status_code=200 if ready else 503)
 
 
-@app.post("/autofill", response_model=AutofillOutput, dependencies=[Depends(require_token)])
+@app.post("/autofill", response_model=AutofillOutput, dependencies=[Depends(require_token), Depends(require_capacity)])
 def autofill(payload: AutofillInput, request: FastAPIRequest) -> dict:
     vision = getattr(request.app.state, "vision", None)
     if vision is None:
@@ -345,7 +395,7 @@ def autofill(payload: AutofillInput, request: FastAPIRequest) -> dict:
     return vision.autofill(image)
 
 
-@app.post("/embed", response_model=EmbedOutput, dependencies=[Depends(require_token)])
+@app.post("/embed", response_model=EmbedOutput, dependencies=[Depends(require_token), Depends(require_capacity)])
 def embed(payload: EmbedInput, request: FastAPIRequest) -> dict:
     vision = getattr(request.app.state, "vision", None)
     if vision is None:

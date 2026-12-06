@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { composeDescription } from "../../src/lib/ai";
-import { expandTokens, tokenize } from "../../src/lib/matching/lexical";
+import { expandSearchTokens, expandTokens, lexicalSimilarity, tokenize } from "../../src/lib/matching/lexical";
 import { rankSearch } from "../../src/lib/matching/search";
 
 describe("expandTokens", () => {
@@ -22,6 +22,26 @@ describe("expandTokens", () => {
     expect(tokenize("Black wallet").sort()).toEqual(["dompet", "hitam"]);
     expect(tokenize("Kartu Tanda Mahasiswa")).toEqual(["ktm"]);
   });
+
+  it.each([
+    ["USB flash drive", "flashdisk"], ["pen drive", "flashdisk"],
+    ["papan ketik", "keyboard"], ["komputer jinjing", "laptop"],
+    ["pelindung kepala", "helm"], ["buku tulis", "buku"],
+    ["tas tangan", "handbag"], ["stuffed toy", "boneka"],
+    ["alat dengar", "earbuds"], ["alas kaki", "sepatu"],
+  ])("sinonim %s ↔ %s terhubung untuk pencarian DAN matching", (a, b) => {
+    expect(tokenize(a)).toEqual(tokenize(b));
+    expect(lexicalSimilarity({ name: a, description: "" }, { name: b, description: "" })).toBe(1);
+    expect(expandSearchTokens(a)[0]!.variants).toContain(b);
+  });
+
+  it("typo hanya dikoreksi untuk kueri, tidak untuk dokumen/matching atau kode angka", () => {
+    expect(expandSearchTokens("twmbler")[0]!.canonical).toBe("botol");
+    expect(expandSearchTokens("keybaord")[0]!.canonical).toBe("keyboard");
+    expect(tokenize("twmbler")).toEqual(["twmbler"]);
+    expect(expandSearchTokens("usb32")[0]!.canonical).toBe("usb32");
+    expect(expandSearchTokens("xyzunicorn")[0]!.canonical).toBe("xyzunicorn");
+  });
 });
 
 describe("rankSearch (TF-IDF leksikal)", () => {
@@ -34,7 +54,8 @@ describe("rankSearch (TF-IDF leksikal)", () => {
   it("deskripsi yang cocok penuh mendahului yang tidak cocok", () => {
     const ranked = rankSearch("dompet cokelat", docs);
     expect(ranked[0]!.item.name).toBe("Dompet Kartu Cokelat");
-    expect(ranked[0]!.score).toBeGreaterThan(ranked[1]!.score);
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0]!.score).toBeGreaterThan(0);
   });
 
   it("sinonim lintas bahasa tetap menemukan barang yang sama", () => {
@@ -51,8 +72,32 @@ describe("rankSearch (TF-IDF leksikal)", () => {
     expect(ranked[0]!.item.name).toBe("Tas");
   });
 
-  it("kueri tanpa token bermakna → skor 0", () => {
-    expect(rankSearch("yang dan", docs).every((r) => r.score === 0)).toBe(true);
+  it("kueri kosong/stopword/tidak cocok → tidak ada hasil", () => {
+    for (const q of ["", "yang dan", "zzqunknown"]) expect(rankSearch(q, docs)).toEqual([]);
+  });
+
+  it("warna saja tidak meloloskan barang yang salah; kueri khusus warna tetap didukung", () => {
+    const items = [
+      { name: "Tas Ransel Navy", description: "", color: "Navy" },
+      { name: "Botol minum", description: "", color: "Navy" },
+      { name: "Kartu mahasiswa", description: "", color: "Biru" },
+    ];
+    expect(rankSearch("Tas ransel berwarna biru tua", items).map((r) => r.item.name)).toEqual(["Tas Ransel Navy"]);
+    expect(rankSearch("biru tua", items)).toHaveLength(2);
+  });
+
+  it("typo tunggal dipulihkan tanpa bergantung pada kata warna", () => {
+    expect(rankSearch("twmbler", [{ name: "Tumbler", description: "" }])[0]!.item.name).toBe("Tumbler");
+    expect(rankSearch("keybaord", [{ name: "Papan ketik", description: "" }])[0]!.item.name).toBe("Papan ketik");
+  });
+
+  it("hasil exact tidak diganti koreksi typo", () => {
+    const items = [{ name: "Twmbler", description: "" }, { name: "Tumbler", description: "" }];
+    expect(rankSearch("twmbler", items).map((r) => r.item.name)).toEqual(["Twmbler"]);
+  });
+
+  it("kode laporan tetap bisa dicari setelah hasil nol dibuang", () => {
+    expect(rankSearch("TMU-9876", [{ kode: "TMU-9876", name: "Dompet", description: "" }])).toHaveLength(1);
   });
 });
 

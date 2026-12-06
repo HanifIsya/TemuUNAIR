@@ -1,0 +1,2232 @@
+{
+  "source": "COCO val2017 (http://cocodataset.org)",
+  "mapping": {
+    "backpack": "Tas ransel",
+    "handbag": "Tas tangan",
+    "suitcase": "Koper",
+    "umbrella": "Payung",
+    "bottle": "Botol minum",
+    "laptop": "Laptop",
+    "mouse": "Mouse",
+    "remote": "Remote control",
+    "keyboard": "Keyboard",
+    "cell phone": "Ponsel",
+    "book": "Buku",
+    "teddy bear": "Boneka"
+  },
+  "criteria": {
+    "largestNonPersonObject": true,
+    "minAreaRatio": 0.12,
+    "minSidePx": 48,
+    "maxPerClass": 14
+  },
+  "classes": {
+    "backpack": 10,
+    "handbag": 10,
+    "suitcase": 14,
+    "umbrella": 14,
+    "bottle": 10,
+    "laptop": 14,
+    "mouse": 1,
+    "remote": 8,
+    "keyboard": 10,
+    "cell phone": 14,
+    "book": 10,
+    "teddy bear": 14
+  },
+  "images": [
+    {
+      "id": 32610,
+      "file_name": "000000032610.jpg",
+      "width": 640,
+      "height": 427,
+      "cocoCategory": "backpack",
+      "appItem": "Tas ransel",
+      "bbox": [
+        70.2,
+        211.1,
+        305.8,
+        215.9
+      ],
+      "areaRatio": 0.2416,
+      "localPath": "tools/ml_eval/data/images/backpack/000000032610.jpg",
+      "classSlug": "backpack"
+    },
+    {
+      "id": 161609,
+      "file_name": "000000161609.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "backpack",
+      "appItem": "Tas ransel",
+      "bbox": [
+        72.3,
+        201.7,
+        362.4,
+        271.8
+      ],
+      "areaRatio": 0.3207,
+      "localPath": "tools/ml_eval/data/images/backpack/000000161609.jpg",
+      "classSlug": "backpack"
+    },
+    {
+      "id": 351810,
+      "file_name": "000000351810.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "backpack",
+      "appItem": "Tas ransel",
+      "bbox": [
+        280.5,
+        173.4,
+        219.5,
+        201.6
+      ],
+      "areaRatio": 0.236,
+      "localPath": "tools/ml_eval/data/images/backpack/000000351810.jpg",
+      "classSlug": "backpack"
+    },
+    {
+      "id": 545594,
+      "file_name": "000000545594.jpg",
+      "width": 640,
+      "height": 512,
+      "cocoCategory": "backpack",
+      "appItem": "Tas ransel",
+      "bbox": [
+        6.9,
+        116.2,
+        211.7,
+        319.9
+      ],
+      "areaRatio": 0.2067,
+      "localPath": "tools/ml_eval/data/images/backpack/000000545594.jpg",
+      "classSlug": "backpack"
+    },
+    {
+      "id": 23034,
+      "file_name": "000000023034.jpg",
+      "width": 640,
+      "height": 427,
+      "cocoCategory": "backpack",
+      "appItem": "Tas ransel",
+      "bbox": [
+        519.0,
+        137.8,
+        121.0,
+        168.6
+      ],
+      "areaRatio": 0.0746,
+      "localPath": "tools/ml_eval/data/images/backpack/000000023034.jpg",
+      "classSlug": "backpack"
+    },
+    {
+      "id": 54592,
+      "file_name": "000000054592.jpg",
+      "width": 640,
+      "height": 418,
+      "cocoCategory": "backpack",
+      "appItem": "Tas ransel",
+      "bbox": [
+        437.8,
+        62.0,
+        103.7,
+        168.5
+      ],
+      "areaRatio": 0.0653,
+      "localPath": "tools/ml_eval/data/images/backpack/000000054592.jpg",
+      "classSlug": "backpack"
+    },
+    {
+      "id": 100624,
+      "file_name": "000000100624.jpg",
+      "width": 640,
+      "height": 427,
+      "cocoCategory": "backpack",
+      "appItem": "Tas ransel",
+      "bbox": [
+        20.1,
+        211.9,
+        155.4,
+        207.3
+      ],
+      "areaRatio": 0.1179,
+      "localPath": "tools/ml_eval/data/images/backpack/000000100624.jpg",
+      "classSlug": "backpack"
+    },
+    {
+      "id": 102805,
+      "file_name": "000000102805.jpg",
+      "width": 640,
+      "height": 426,
+      "cocoCategory": "backpack",
+      "appItem": "Tas ransel",
+      "bbox": [
+        153.8,
+        197.0,
+        105.1,
+        191.4
+      ],
+      "areaRatio": 0.0738,
+      "localPath": "tools/ml_eval/data/images/backpack/000000102805.jpg",
+      "classSlug": "backpack"
+    },
+    {
+      "id": 156372,
+      "file_name": "000000156372.jpg",
+      "width": 335,
+      "height": 500,
+      "cocoCategory": "backpack",
+      "appItem": "Tas ransel",
+      "bbox": [
+        46.2,
+        318.7,
+        175.6,
+        181.3
+      ],
+      "areaRatio": 0.1901,
+      "localPath": "tools/ml_eval/data/images/backpack/000000156372.jpg",
+      "classSlug": "backpack"
+    },
+    {
+      "id": 163117,
+      "file_name": "000000163117.jpg",
+      "width": 376,
+      "height": 500,
+      "cocoCategory": "backpack",
+      "appItem": "Tas ransel",
+      "bbox": [
+        246.6,
+        278.9,
+        116.1,
+        159.3
+      ],
+      "areaRatio": 0.0984,
+      "localPath": "tools/ml_eval/data/images/backpack/000000163117.jpg",
+      "classSlug": "backpack"
+    },
+    {
+      "id": 73702,
+      "file_name": "000000073702.jpg",
+      "width": 464,
+      "height": 640,
+      "cocoCategory": "handbag",
+      "appItem": "Tas tangan",
+      "bbox": [
+        254.3,
+        251.4,
+        209.7,
+        330.8
+      ],
+      "areaRatio": 0.2336,
+      "localPath": "tools/ml_eval/data/images/handbag/000000073702.jpg",
+      "classSlug": "handbag"
+    },
+    {
+      "id": 182805,
+      "file_name": "000000182805.jpg",
+      "width": 640,
+      "height": 360,
+      "cocoCategory": "handbag",
+      "appItem": "Tas tangan",
+      "bbox": [
+        44.6,
+        91.0,
+        189.3,
+        269.0
+      ],
+      "areaRatio": 0.221,
+      "localPath": "tools/ml_eval/data/images/handbag/000000182805.jpg",
+      "classSlug": "handbag"
+    },
+    {
+      "id": 183709,
+      "file_name": "000000183709.jpg",
+      "width": 480,
+      "height": 640,
+      "cocoCategory": "handbag",
+      "appItem": "Tas tangan",
+      "bbox": [
+        93.1,
+        329.9,
+        139.9,
+        310.1
+      ],
+      "areaRatio": 0.1413,
+      "localPath": "tools/ml_eval/data/images/handbag/000000183709.jpg",
+      "classSlug": "handbag"
+    },
+    {
+      "id": 224675,
+      "file_name": "000000224675.jpg",
+      "width": 400,
+      "height": 300,
+      "cocoCategory": "handbag",
+      "appItem": "Tas tangan",
+      "bbox": [
+        0.0,
+        69.2,
+        117.1,
+        230.8
+      ],
+      "areaRatio": 0.2253,
+      "localPath": "tools/ml_eval/data/images/handbag/000000224675.jpg",
+      "classSlug": "handbag"
+    },
+    {
+      "id": 250137,
+      "file_name": "000000250137.jpg",
+      "width": 480,
+      "height": 640,
+      "cocoCategory": "handbag",
+      "appItem": "Tas tangan",
+      "bbox": [
+        145.6,
+        312.1,
+        286.8,
+        321.4
+      ],
+      "areaRatio": 0.3001,
+      "localPath": "tools/ml_eval/data/images/handbag/000000250137.jpg",
+      "classSlug": "handbag"
+    },
+    {
+      "id": 281687,
+      "file_name": "000000281687.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "handbag",
+      "appItem": "Tas tangan",
+      "bbox": [
+        214.3,
+        207.5,
+        144.6,
+        163.3
+      ],
+      "areaRatio": 0.1259,
+      "localPath": "tools/ml_eval/data/images/handbag/000000281687.jpg",
+      "classSlug": "handbag"
+    },
+    {
+      "id": 329041,
+      "file_name": "000000329041.jpg",
+      "width": 480,
+      "height": 640,
+      "cocoCategory": "handbag",
+      "appItem": "Tas tangan",
+      "bbox": [
+        222.4,
+        101.9,
+        232.5,
+        325.7
+      ],
+      "areaRatio": 0.2465,
+      "localPath": "tools/ml_eval/data/images/handbag/000000329041.jpg",
+      "classSlug": "handbag"
+    },
+    {
+      "id": 1268,
+      "file_name": "000000001268.jpg",
+      "width": 640,
+      "height": 427,
+      "cocoCategory": "handbag",
+      "appItem": "Tas tangan",
+      "bbox": [
+        492.5,
+        197.9,
+        103.1,
+        227.3
+      ],
+      "areaRatio": 0.0857,
+      "localPath": "tools/ml_eval/data/images/handbag/000000001268.jpg",
+      "classSlug": "handbag"
+    },
+    {
+      "id": 22192,
+      "file_name": "000000022192.jpg",
+      "width": 640,
+      "height": 426,
+      "cocoCategory": "handbag",
+      "appItem": "Tas tangan",
+      "bbox": [
+        251.9,
+        151.8,
+        223.5,
+        172.6
+      ],
+      "areaRatio": 0.1414,
+      "localPath": "tools/ml_eval/data/images/handbag/000000022192.jpg",
+      "classSlug": "handbag"
+    },
+    {
+      "id": 33221,
+      "file_name": "000000033221.jpg",
+      "width": 500,
+      "height": 333,
+      "cocoCategory": "handbag",
+      "appItem": "Tas tangan",
+      "bbox": [
+        349.4,
+        188.0,
+        90.1,
+        145.0
+      ],
+      "areaRatio": 0.0785,
+      "localPath": "tools/ml_eval/data/images/handbag/000000033221.jpg",
+      "classSlug": "handbag"
+    },
+    {
+      "id": 11699,
+      "file_name": "000000011699.jpg",
+      "width": 480,
+      "height": 640,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        1.4,
+        399.8,
+        277.6,
+        233.0
+      ],
+      "areaRatio": 0.2105,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000011699.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 23023,
+      "file_name": "000000023023.jpg",
+      "width": 612,
+      "height": 612,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        206.3,
+        166.4,
+        203.5,
+        258.6
+      ],
+      "areaRatio": 0.1405,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000023023.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 34139,
+      "file_name": "000000034139.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        27.0,
+        101.4,
+        400.2,
+        284.8
+      ],
+      "areaRatio": 0.371,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000034139.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 84650,
+      "file_name": "000000084650.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        188.8,
+        237.3,
+        366.8,
+        235.2
+      ],
+      "areaRatio": 0.2807,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000084650.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 112626,
+      "file_name": "000000112626.jpg",
+      "width": 423,
+      "height": 640,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        115.1,
+        184.1,
+        233.0,
+        385.4
+      ],
+      "areaRatio": 0.3317,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000112626.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 114049,
+      "file_name": "000000114049.jpg",
+      "width": 425,
+      "height": 640,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        141.9,
+        346.8,
+        137.8,
+        263.4
+      ],
+      "areaRatio": 0.1335,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000114049.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 115245,
+      "file_name": "000000115245.jpg",
+      "width": 612,
+      "height": 612,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        254.3,
+        166.8,
+        310.8,
+        422.2
+      ],
+      "areaRatio": 0.3503,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000115245.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 125952,
+      "file_name": "000000125952.jpg",
+      "width": 358,
+      "height": 640,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        60.5,
+        5.0,
+        250.8,
+        579.5
+      ],
+      "areaRatio": 0.6343,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000125952.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 127660,
+      "file_name": "000000127660.jpg",
+      "width": 640,
+      "height": 513,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        17.3,
+        136.0,
+        549.9,
+        377.0
+      ],
+      "areaRatio": 0.6314,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000127660.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 172617,
+      "file_name": "000000172617.jpg",
+      "width": 375,
+      "height": 500,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        4.5,
+        84.3,
+        178.7,
+        237.1
+      ],
+      "areaRatio": 0.2259,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000172617.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 180296,
+      "file_name": "000000180296.jpg",
+      "width": 640,
+      "height": 360,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        118.0,
+        91.0,
+        522.0,
+        269.0
+      ],
+      "areaRatio": 0.6095,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000180296.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 233370,
+      "file_name": "000000233370.jpg",
+      "width": 427,
+      "height": 640,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        72.2,
+        273.6,
+        299.5,
+        188.6
+      ],
+      "areaRatio": 0.2067,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000233370.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 286458,
+      "file_name": "000000286458.jpg",
+      "width": 455,
+      "height": 310,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        59.9,
+        20.9,
+        251.5,
+        281.4
+      ],
+      "areaRatio": 0.5018,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000286458.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 294855,
+      "file_name": "000000294855.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "suitcase",
+      "appItem": "Koper",
+      "bbox": [
+        1.7,
+        0.8,
+        263.8,
+        169.4
+      ],
+      "areaRatio": 0.2383,
+      "localPath": "tools/ml_eval/data/images/suitcase/000000294855.jpg",
+      "classSlug": "suitcase"
+    },
+    {
+      "id": 9448,
+      "file_name": "000000009448.jpg",
+      "width": 551,
+      "height": 640,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        1.4,
+        1.0,
+        548.0,
+        391.2
+      ],
+      "areaRatio": 0.6079,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000009448.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 32861,
+      "file_name": "000000032861.jpg",
+      "width": 426,
+      "height": 640,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        40.3,
+        47.0,
+        326.5,
+        228.7
+      ],
+      "areaRatio": 0.2738,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000032861.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 40083,
+      "file_name": "000000040083.jpg",
+      "width": 500,
+      "height": 333,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        62.9,
+        1.3,
+        394.4,
+        110.0
+      ],
+      "areaRatio": 0.2605,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000040083.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 47585,
+      "file_name": "000000047585.jpg",
+      "width": 424,
+      "height": 640,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        20.0,
+        9.0,
+        347.4,
+        234.2
+      ],
+      "areaRatio": 0.2998,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000047585.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 60052,
+      "file_name": "000000060052.jpg",
+      "width": 640,
+      "height": 427,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        20.1,
+        1.1,
+        619.9,
+        420.3
+      ],
+      "areaRatio": 0.9535,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000060052.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 66038,
+      "file_name": "000000066038.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        134.2,
+        157.1,
+        211.8,
+        179.6
+      ],
+      "areaRatio": 0.1238,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000066038.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 74058,
+      "file_name": "000000074058.jpg",
+      "width": 640,
+      "height": 427,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        172.7,
+        33.3,
+        204.4,
+        183.3
+      ],
+      "areaRatio": 0.1371,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000074058.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 81594,
+      "file_name": "000000081594.jpg",
+      "width": 478,
+      "height": 640,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        194.2,
+        205.7,
+        191.3,
+        194.2
+      ],
+      "areaRatio": 0.1214,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000081594.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 84477,
+      "file_name": "000000084477.jpg",
+      "width": 640,
+      "height": 427,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        232.3,
+        37.0,
+        397.8,
+        327.7
+      ],
+      "areaRatio": 0.4771,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000084477.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 96001,
+      "file_name": "000000096001.jpg",
+      "width": 640,
+      "height": 426,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        0.0,
+        196.2,
+        640.0,
+        182.3
+      ],
+      "areaRatio": 0.4279,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000096001.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 121417,
+      "file_name": "000000121417.jpg",
+      "width": 480,
+      "height": 640,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        162.4,
+        79.6,
+        273.7,
+        242.5
+      ],
+      "areaRatio": 0.2161,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000121417.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 121506,
+      "file_name": "000000121506.jpg",
+      "width": 612,
+      "height": 612,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        93.5,
+        60.1,
+        485.5,
+        196.7
+      ],
+      "areaRatio": 0.2549,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000121506.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 122046,
+      "file_name": "000000122046.jpg",
+      "width": 427,
+      "height": 640,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        123.1,
+        77.5,
+        239.1,
+        210.5
+      ],
+      "areaRatio": 0.1842,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000122046.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 136633,
+      "file_name": "000000136633.jpg",
+      "width": 427,
+      "height": 640,
+      "cocoCategory": "umbrella",
+      "appItem": "Payung",
+      "bbox": [
+        57.5,
+        0.4,
+        365.3,
+        448.7
+      ],
+      "areaRatio": 0.5998,
+      "localPath": "tools/ml_eval/data/images/umbrella/000000136633.jpg",
+      "classSlug": "umbrella"
+    },
+    {
+      "id": 79651,
+      "file_name": "000000079651.jpg",
+      "width": 640,
+      "height": 478,
+      "cocoCategory": "bottle",
+      "appItem": "Botol minum",
+      "bbox": [
+        151.0,
+        0.0,
+        110.4,
+        390.3
+      ],
+      "areaRatio": 0.1409,
+      "localPath": "tools/ml_eval/data/images/bottle/000000079651.jpg",
+      "classSlug": "bottle"
+    },
+    {
+      "id": 156643,
+      "file_name": "000000156643.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "bottle",
+      "appItem": "Botol minum",
+      "bbox": [
+        9.3,
+        7.2,
+        193.0,
+        467.6
+      ],
+      "areaRatio": 0.2938,
+      "localPath": "tools/ml_eval/data/images/bottle/000000156643.jpg",
+      "classSlug": "bottle"
+    },
+    {
+      "id": 453302,
+      "file_name": "000000453302.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "bottle",
+      "appItem": "Botol minum",
+      "bbox": [
+        60.7,
+        30.3,
+        209.0,
+        208.1
+      ],
+      "areaRatio": 0.232,
+      "localPath": "tools/ml_eval/data/images/bottle/000000453302.jpg",
+      "classSlug": "bottle"
+    },
+    {
+      "id": 460841,
+      "file_name": "000000460841.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "bottle",
+      "appItem": "Botol minum",
+      "bbox": [
+        38.7,
+        223.7,
+        237.1,
+        146.3
+      ],
+      "areaRatio": 0.185,
+      "localPath": "tools/ml_eval/data/images/bottle/000000460841.jpg",
+      "classSlug": "bottle"
+    },
+    {
+      "id": 460929,
+      "file_name": "000000460929.jpg",
+      "width": 480,
+      "height": 640,
+      "cocoCategory": "bottle",
+      "appItem": "Botol minum",
+      "bbox": [
+        289.0,
+        1.4,
+        132.1,
+        414.3
+      ],
+      "areaRatio": 0.1782,
+      "localPath": "tools/ml_eval/data/images/bottle/000000460929.jpg",
+      "classSlug": "bottle"
+    },
+    {
+      "id": 102707,
+      "file_name": "000000102707.jpg",
+      "width": 612,
+      "height": 612,
+      "cocoCategory": "bottle",
+      "appItem": "Botol minum",
+      "bbox": [
+        323.8,
+        186.9,
+        155.3,
+        405.4
+      ],
+      "areaRatio": 0.1681,
+      "localPath": "tools/ml_eval/data/images/bottle/000000102707.jpg",
+      "classSlug": "bottle"
+    },
+    {
+      "id": 145781,
+      "file_name": "000000145781.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "bottle",
+      "appItem": "Botol minum",
+      "bbox": [
+        311.4,
+        202.7,
+        328.6,
+        277.3
+      ],
+      "areaRatio": 0.2966,
+      "localPath": "tools/ml_eval/data/images/bottle/000000145781.jpg",
+      "classSlug": "bottle"
+    },
+    {
+      "id": 187249,
+      "file_name": "000000187249.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "bottle",
+      "appItem": "Botol minum",
+      "bbox": [
+        473.8,
+        0.0,
+        166.2,
+        472.8
+      ],
+      "areaRatio": 0.2558,
+      "localPath": "tools/ml_eval/data/images/bottle/000000187249.jpg",
+      "classSlug": "bottle"
+    },
+    {
+      "id": 277051,
+      "file_name": "000000277051.jpg",
+      "width": 640,
+      "height": 427,
+      "cocoCategory": "bottle",
+      "appItem": "Botol minum",
+      "bbox": [
+        55.5,
+        3.3,
+        130.9,
+        302.8
+      ],
+      "areaRatio": 0.145,
+      "localPath": "tools/ml_eval/data/images/bottle/000000277051.jpg",
+      "classSlug": "bottle"
+    },
+    {
+      "id": 284991,
+      "file_name": "000000284991.jpg",
+      "width": 640,
+      "height": 428,
+      "cocoCategory": "bottle",
+      "appItem": "Botol minum",
+      "bbox": [
+        155.1,
+        120.8,
+        245.5,
+        110.2
+      ],
+      "areaRatio": 0.0988,
+      "localPath": "tools/ml_eval/data/images/bottle/000000284991.jpg",
+      "classSlug": "bottle"
+    },
+    {
+      "id": 1503,
+      "file_name": "000000001503.jpg",
+      "width": 320,
+      "height": 240,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        0.5,
+        99.8,
+        125.7,
+        135.9
+      ],
+      "areaRatio": 0.2224,
+      "localPath": "tools/ml_eval/data/images/laptop/000000001503.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 9400,
+      "file_name": "000000009400.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        0.9,
+        173.1,
+        262.3,
+        300.1
+      ],
+      "areaRatio": 0.2563,
+      "localPath": "tools/ml_eval/data/images/laptop/000000009400.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 16439,
+      "file_name": "000000016439.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        134.8,
+        165.8,
+        235.2,
+        188.8
+      ],
+      "areaRatio": 0.1445,
+      "localPath": "tools/ml_eval/data/images/laptop/000000016439.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 22371,
+      "file_name": "000000022371.jpg",
+      "width": 425,
+      "height": 282,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        0.6,
+        130.8,
+        195.6,
+        142.9
+      ],
+      "areaRatio": 0.2332,
+      "localPath": "tools/ml_eval/data/images/laptop/000000022371.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 26465,
+      "file_name": "000000026465.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        106.4,
+        4.7,
+        290.5,
+        288.0
+      ],
+      "areaRatio": 0.4463,
+      "localPath": "tools/ml_eval/data/images/laptop/000000026465.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 46031,
+      "file_name": "000000046031.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        219.6,
+        100.7,
+        314.3,
+        317.5
+      ],
+      "areaRatio": 0.3248,
+      "localPath": "tools/ml_eval/data/images/laptop/000000046031.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 51008,
+      "file_name": "000000051008.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        236.3,
+        1.8,
+        403.2,
+        470.2
+      ],
+      "areaRatio": 0.6173,
+      "localPath": "tools/ml_eval/data/images/laptop/000000051008.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 59598,
+      "file_name": "000000059598.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        166.4,
+        88.9,
+        285.5,
+        241.7
+      ],
+      "areaRatio": 0.2246,
+      "localPath": "tools/ml_eval/data/images/laptop/000000059598.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 63740,
+      "file_name": "000000063740.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        393.7,
+        50.5,
+        220.0,
+        203.9
+      ],
+      "areaRatio": 0.146,
+      "localPath": "tools/ml_eval/data/images/laptop/000000063740.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 76731,
+      "file_name": "000000076731.jpg",
+      "width": 640,
+      "height": 406,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        50.2,
+        31.0,
+        552.0,
+        315.7
+      ],
+      "areaRatio": 0.6706,
+      "localPath": "tools/ml_eval/data/images/laptop/000000076731.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 78420,
+      "file_name": "000000078420.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        0.0,
+        2.2,
+        443.3,
+        472.4
+      ],
+      "areaRatio": 0.6818,
+      "localPath": "tools/ml_eval/data/images/laptop/000000078420.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 80949,
+      "file_name": "000000080949.jpg",
+      "width": 640,
+      "height": 438,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        3.9,
+        2.0,
+        635.9,
+        406.6
+      ],
+      "areaRatio": 0.9225,
+      "localPath": "tools/ml_eval/data/images/laptop/000000080949.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 86582,
+      "file_name": "000000086582.jpg",
+      "width": 640,
+      "height": 427,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        309.0,
+        102.7,
+        326.2,
+        293.6
+      ],
+      "areaRatio": 0.3505,
+      "localPath": "tools/ml_eval/data/images/laptop/000000086582.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 99428,
+      "file_name": "000000099428.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "laptop",
+      "appItem": "Laptop",
+      "bbox": [
+        30.5,
+        0.0,
+        609.5,
+        478.9
+      ],
+      "areaRatio": 0.9502,
+      "localPath": "tools/ml_eval/data/images/laptop/000000099428.jpg",
+      "classSlug": "laptop"
+    },
+    {
+      "id": 363461,
+      "file_name": "000000363461.jpg",
+      "width": 640,
+      "height": 478,
+      "cocoCategory": "mouse",
+      "appItem": "Mouse",
+      "bbox": [
+        85.0,
+        354.7,
+        313.3,
+        118.4
+      ],
+      "areaRatio": 0.1213,
+      "localPath": "tools/ml_eval/data/images/mouse/000000363461.jpg",
+      "classSlug": "mouse"
+    },
+    {
+      "id": 157046,
+      "file_name": "000000157046.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "remote",
+      "appItem": "Remote control",
+      "bbox": [
+        294.9,
+        152.6,
+        152.5,
+        222.4
+      ],
+      "areaRatio": 0.181,
+      "localPath": "tools/ml_eval/data/images/remote/000000157046.jpg",
+      "classSlug": "remote"
+    },
+    {
+      "id": 229111,
+      "file_name": "000000229111.jpg",
+      "width": 375,
+      "height": 500,
+      "cocoCategory": "remote",
+      "appItem": "Remote control",
+      "bbox": [
+        31.5,
+        139.3,
+        87.6,
+        258.4
+      ],
+      "areaRatio": 0.1208,
+      "localPath": "tools/ml_eval/data/images/remote/000000229111.jpg",
+      "classSlug": "remote"
+    },
+    {
+      "id": 402765,
+      "file_name": "000000402765.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "remote",
+      "appItem": "Remote control",
+      "bbox": [
+        62.4,
+        0.0,
+        398.6,
+        374.9
+      ],
+      "areaRatio": 0.7969,
+      "localPath": "tools/ml_eval/data/images/remote/000000402765.jpg",
+      "classSlug": "remote"
+    },
+    {
+      "id": 533145,
+      "file_name": "000000533145.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "remote",
+      "appItem": "Remote control",
+      "bbox": [
+        1.7,
+        43.0,
+        347.2,
+        294.1
+      ],
+      "areaRatio": 0.5446,
+      "localPath": "tools/ml_eval/data/images/remote/000000533145.jpg",
+      "classSlug": "remote"
+    },
+    {
+      "id": 13729,
+      "file_name": "000000013729.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "remote",
+      "appItem": "Remote control",
+      "bbox": [
+        231.7,
+        141.7,
+        165.2,
+        138.5
+      ],
+      "areaRatio": 0.0745,
+      "localPath": "tools/ml_eval/data/images/remote/000000013729.jpg",
+      "classSlug": "remote"
+    },
+    {
+      "id": 37670,
+      "file_name": "000000037670.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "remote",
+      "appItem": "Remote control",
+      "bbox": [
+        234.7,
+        86.0,
+        336.7,
+        185.4
+      ],
+      "areaRatio": 0.2032,
+      "localPath": "tools/ml_eval/data/images/remote/000000037670.jpg",
+      "classSlug": "remote"
+    },
+    {
+      "id": 222735,
+      "file_name": "000000222735.jpg",
+      "width": 474,
+      "height": 640,
+      "cocoCategory": "remote",
+      "appItem": "Remote control",
+      "bbox": [
+        10.1,
+        319.3,
+        384.0,
+        287.6
+      ],
+      "areaRatio": 0.3641,
+      "localPath": "tools/ml_eval/data/images/remote/000000222735.jpg",
+      "classSlug": "remote"
+    },
+    {
+      "id": 293625,
+      "file_name": "000000293625.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "remote",
+      "appItem": "Remote control",
+      "bbox": [
+        78.3,
+        198.2,
+        108.6,
+        155.4
+      ],
+      "areaRatio": 0.0549,
+      "localPath": "tools/ml_eval/data/images/remote/000000293625.jpg",
+      "classSlug": "remote"
+    },
+    {
+      "id": 68765,
+      "file_name": "000000068765.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "keyboard",
+      "appItem": "Keyboard",
+      "bbox": [
+        1.1,
+        27.0,
+        573.8,
+        443.3
+      ],
+      "areaRatio": 0.8281,
+      "localPath": "tools/ml_eval/data/images/keyboard/000000068765.jpg",
+      "classSlug": "keyboard"
+    },
+    {
+      "id": 108026,
+      "file_name": "000000108026.jpg",
+      "width": 640,
+      "height": 428,
+      "cocoCategory": "keyboard",
+      "appItem": "Keyboard",
+      "bbox": [
+        0.0,
+        167.3,
+        252.4,
+        260.7
+      ],
+      "areaRatio": 0.2402,
+      "localPath": "tools/ml_eval/data/images/keyboard/000000108026.jpg",
+      "classSlug": "keyboard"
+    },
+    {
+      "id": 335658,
+      "file_name": "000000335658.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "keyboard",
+      "appItem": "Keyboard",
+      "bbox": [
+        1.1,
+        104.4,
+        325.0,
+        170.1
+      ],
+      "areaRatio": 0.1799,
+      "localPath": "tools/ml_eval/data/images/keyboard/000000335658.jpg",
+      "classSlug": "keyboard"
+    },
+    {
+      "id": 378099,
+      "file_name": "000000378099.jpg",
+      "width": 640,
+      "height": 337,
+      "cocoCategory": "keyboard",
+      "appItem": "Keyboard",
+      "bbox": [
+        31.8,
+        74.0,
+        502.9,
+        178.0
+      ],
+      "areaRatio": 0.4149,
+      "localPath": "tools/ml_eval/data/images/keyboard/000000378099.jpg",
+      "classSlug": "keyboard"
+    },
+    {
+      "id": 409630,
+      "file_name": "000000409630.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "keyboard",
+      "appItem": "Keyboard",
+      "bbox": [
+        27.8,
+        137.4,
+        359.8,
+        151.7
+      ],
+      "areaRatio": 0.2911,
+      "localPath": "tools/ml_eval/data/images/keyboard/000000409630.jpg",
+      "classSlug": "keyboard"
+    },
+    {
+      "id": 560011,
+      "file_name": "000000560011.jpg",
+      "width": 332,
+      "height": 500,
+      "cocoCategory": "keyboard",
+      "appItem": "Keyboard",
+      "bbox": [
+        2.2,
+        324.7,
+        323.6,
+        168.5
+      ],
+      "areaRatio": 0.3285,
+      "localPath": "tools/ml_eval/data/images/keyboard/000000560011.jpg",
+      "classSlug": "keyboard"
+    },
+    {
+      "id": 561366,
+      "file_name": "000000561366.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "keyboard",
+      "appItem": "Keyboard",
+      "bbox": [
+        84.1,
+        7.5,
+        555.9,
+        158.6
+      ],
+      "areaRatio": 0.2869,
+      "localPath": "tools/ml_eval/data/images/keyboard/000000561366.jpg",
+      "classSlug": "keyboard"
+    },
+    {
+      "id": 38576,
+      "file_name": "000000038576.jpg",
+      "width": 438,
+      "height": 640,
+      "cocoCategory": "keyboard",
+      "appItem": "Keyboard",
+      "bbox": [
+        41.8,
+        377.6,
+        386.7,
+        137.2
+      ],
+      "areaRatio": 0.1892,
+      "localPath": "tools/ml_eval/data/images/keyboard/000000038576.jpg",
+      "classSlug": "keyboard"
+    },
+    {
+      "id": 66635,
+      "file_name": "000000066635.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "keyboard",
+      "appItem": "Keyboard",
+      "bbox": [
+        232.4,
+        342.2,
+        267.0,
+        118.9
+      ],
+      "areaRatio": 0.1034,
+      "localPath": "tools/ml_eval/data/images/keyboard/000000066635.jpg",
+      "classSlug": "keyboard"
+    },
+    {
+      "id": 127987,
+      "file_name": "000000127987.jpg",
+      "width": 640,
+      "height": 426,
+      "cocoCategory": "keyboard",
+      "appItem": "Keyboard",
+      "bbox": [
+        346.0,
+        261.3,
+        294.0,
+        122.9
+      ],
+      "areaRatio": 0.1325,
+      "localPath": "tools/ml_eval/data/images/keyboard/000000127987.jpg",
+      "classSlug": "keyboard"
+    },
+    {
+      "id": 22623,
+      "file_name": "000000022623.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        4.3,
+        0.0,
+        635.0,
+        451.6
+      ],
+      "areaRatio": 0.9333,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000022623.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 52413,
+      "file_name": "000000052413.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        210.7,
+        92.7,
+        145.8,
+        230.1
+      ],
+      "areaRatio": 0.1789,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000052413.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 53909,
+      "file_name": "000000053909.jpg",
+      "width": 480,
+      "height": 640,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        82.0,
+        27.3,
+        280.4,
+        556.6
+      ],
+      "areaRatio": 0.5081,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000053909.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 112997,
+      "file_name": "000000112997.jpg",
+      "width": 480,
+      "height": 640,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        59.0,
+        64.7,
+        368.2,
+        499.1
+      ],
+      "areaRatio": 0.5981,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000112997.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 180798,
+      "file_name": "000000180798.jpg",
+      "width": 375,
+      "height": 500,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        175.7,
+        145.8,
+        127.2,
+        305.2
+      ],
+      "areaRatio": 0.2071,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000180798.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 214869,
+      "file_name": "000000214869.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        229.8,
+        232.2,
+        183.4,
+        240.5
+      ],
+      "areaRatio": 0.1436,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000214869.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 228981,
+      "file_name": "000000228981.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        93.8,
+        124.0,
+        153.2,
+        249.2
+      ],
+      "areaRatio": 0.1242,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000228981.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 288391,
+      "file_name": "000000288391.jpg",
+      "width": 427,
+      "height": 640,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        10.0,
+        47.4,
+        155.0,
+        299.9
+      ],
+      "areaRatio": 0.1701,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000288391.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 300039,
+      "file_name": "000000300039.jpg",
+      "width": 500,
+      "height": 374,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        87.4,
+        93.3,
+        352.1,
+        239.5
+      ],
+      "areaRatio": 0.4511,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000300039.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 332570,
+      "file_name": "000000332570.jpg",
+      "width": 390,
+      "height": 500,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        102.2,
+        56.5,
+        216.8,
+        386.5
+      ],
+      "areaRatio": 0.4298,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000332570.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 334977,
+      "file_name": "000000334977.jpg",
+      "width": 640,
+      "height": 320,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        331.7,
+        18.8,
+        145.8,
+        280.8
+      ],
+      "areaRatio": 0.2,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000334977.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 345397,
+      "file_name": "000000345397.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        236.0,
+        125.6,
+        264.0,
+        142.4
+      ],
+      "areaRatio": 0.2006,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000345397.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 365886,
+      "file_name": "000000365886.jpg",
+      "width": 500,
+      "height": 375,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        44.6,
+        163.9,
+        121.9,
+        206.0
+      ],
+      "areaRatio": 0.1339,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000365886.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 388927,
+      "file_name": "000000388927.jpg",
+      "width": 480,
+      "height": 640,
+      "cocoCategory": "cell phone",
+      "appItem": "Ponsel",
+      "bbox": [
+        183.7,
+        208.9,
+        209.5,
+        322.9
+      ],
+      "areaRatio": 0.2202,
+      "localPath": "tools/ml_eval/data/images/cell_phone/000000388927.jpg",
+      "classSlug": "cell_phone"
+    },
+    {
+      "id": 99182,
+      "file_name": "000000099182.jpg",
+      "width": 500,
+      "height": 334,
+      "cocoCategory": "book",
+      "appItem": "Buku",
+      "bbox": [
+        56.3,
+        88.3,
+        335.5,
+        245.7
+      ],
+      "areaRatio": 0.4935,
+      "localPath": "tools/ml_eval/data/images/book/000000099182.jpg",
+      "classSlug": "book"
+    },
+    {
+      "id": 176446,
+      "file_name": "000000176446.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "book",
+      "appItem": "Buku",
+      "bbox": [
+        223.1,
+        24.8,
+        416.9,
+        251.9
+      ],
+      "areaRatio": 0.3419,
+      "localPath": "tools/ml_eval/data/images/book/000000176446.jpg",
+      "classSlug": "book"
+    },
+    {
+      "id": 183049,
+      "file_name": "000000183049.jpg",
+      "width": 427,
+      "height": 640,
+      "cocoCategory": "book",
+      "appItem": "Buku",
+      "bbox": [
+        1.4,
+        420.0,
+        335.1,
+        140.9
+      ],
+      "areaRatio": 0.1728,
+      "localPath": "tools/ml_eval/data/images/book/000000183049.jpg",
+      "classSlug": "book"
+    },
+    {
+      "id": 251140,
+      "file_name": "000000251140.jpg",
+      "width": 375,
+      "height": 500,
+      "cocoCategory": "book",
+      "appItem": "Buku",
+      "bbox": [
+        14.6,
+        53.9,
+        337.1,
+        420.2
+      ],
+      "areaRatio": 0.7555,
+      "localPath": "tools/ml_eval/data/images/book/000000251140.jpg",
+      "classSlug": "book"
+    },
+    {
+      "id": 255483,
+      "file_name": "000000255483.jpg",
+      "width": 452,
+      "height": 500,
+      "cocoCategory": "book",
+      "appItem": "Buku",
+      "bbox": [
+        18.2,
+        123.4,
+        216.9,
+        284.4
+      ],
+      "areaRatio": 0.2729,
+      "localPath": "tools/ml_eval/data/images/book/000000255483.jpg",
+      "classSlug": "book"
+    },
+    {
+      "id": 262938,
+      "file_name": "000000262938.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "book",
+      "appItem": "Buku",
+      "bbox": [
+        3.2,
+        221.1,
+        636.8,
+        241.6
+      ],
+      "areaRatio": 0.5008,
+      "localPath": "tools/ml_eval/data/images/book/000000262938.jpg",
+      "classSlug": "book"
+    },
+    {
+      "id": 379842,
+      "file_name": "000000379842.jpg",
+      "width": 640,
+      "height": 360,
+      "cocoCategory": "book",
+      "appItem": "Buku",
+      "bbox": [
+        7.5,
+        1.4,
+        307.5,
+        352.5
+      ],
+      "areaRatio": 0.4705,
+      "localPath": "tools/ml_eval/data/images/book/000000379842.jpg",
+      "classSlug": "book"
+    },
+    {
+      "id": 506933,
+      "file_name": "000000506933.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "book",
+      "appItem": "Buku",
+      "bbox": [
+        1.1,
+        91.4,
+        261.0,
+        181.2
+      ],
+      "areaRatio": 0.154,
+      "localPath": "tools/ml_eval/data/images/book/000000506933.jpg",
+      "classSlug": "book"
+    },
+    {
+      "id": 520077,
+      "file_name": "000000520077.jpg",
+      "width": 640,
+      "height": 427,
+      "cocoCategory": "book",
+      "appItem": "Buku",
+      "bbox": [
+        422.2,
+        0.0,
+        119.7,
+        350.0
+      ],
+      "areaRatio": 0.1533,
+      "localPath": "tools/ml_eval/data/images/book/000000520077.jpg",
+      "classSlug": "book"
+    },
+    {
+      "id": 542776,
+      "file_name": "000000542776.jpg",
+      "width": 640,
+      "height": 426,
+      "cocoCategory": "book",
+      "appItem": "Buku",
+      "bbox": [
+        34.8,
+        200.9,
+        605.2,
+        225.1
+      ],
+      "areaRatio": 0.4998,
+      "localPath": "tools/ml_eval/data/images/book/000000542776.jpg",
+      "classSlug": "book"
+    },
+    {
+      "id": 42889,
+      "file_name": "000000042889.jpg",
+      "width": 375,
+      "height": 500,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        58.4,
+        49.4,
+        285.4,
+        301.1
+      ],
+      "areaRatio": 0.4583,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000042889.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 50844,
+      "file_name": "000000050844.jpg",
+      "width": 334,
+      "height": 500,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        94.4,
+        144.6,
+        234.8,
+        337.1
+      ],
+      "areaRatio": 0.474,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000050844.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 57150,
+      "file_name": "000000057150.jpg",
+      "width": 240,
+      "height": 320,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        96.4,
+        87.1,
+        120.0,
+        169.1
+      ],
+      "areaRatio": 0.2641,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000057150.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 73118,
+      "file_name": "000000073118.jpg",
+      "width": 612,
+      "height": 612,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        107.3,
+        44.0,
+        504.7,
+        565.2
+      ],
+      "areaRatio": 0.7617,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000073118.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 80057,
+      "file_name": "000000080057.jpg",
+      "width": 423,
+      "height": 640,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        0.0,
+        10.2,
+        381.4,
+        393.0
+      ],
+      "areaRatio": 0.5538,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000080057.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 94185,
+      "file_name": "000000094185.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        231.9,
+        222.2,
+        149.9,
+        251.3
+      ],
+      "areaRatio": 0.1227,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000094185.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 106330,
+      "file_name": "000000106330.jpg",
+      "width": 640,
+      "height": 427,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        254.3,
+        15.2,
+        324.3,
+        380.0
+      ],
+      "areaRatio": 0.451,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000106330.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 109827,
+      "file_name": "000000109827.jpg",
+      "width": 640,
+      "height": 424,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        157.2,
+        128.6,
+        250.6,
+        243.0
+      ],
+      "areaRatio": 0.2244,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000109827.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 125062,
+      "file_name": "000000125062.jpg",
+      "width": 427,
+      "height": 640,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        179.0,
+        323.7,
+        243.4,
+        299.2
+      ],
+      "areaRatio": 0.2665,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000125062.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 153343,
+      "file_name": "000000153343.jpg",
+      "width": 640,
+      "height": 480,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        64.5,
+        163.1,
+        222.4,
+        223.5
+      ],
+      "areaRatio": 0.1618,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000153343.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 174018,
+      "file_name": "000000174018.jpg",
+      "width": 500,
+      "height": 351,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        85.4,
+        4.3,
+        413.4,
+        346.6
+      ],
+      "areaRatio": 0.8167,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000174018.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 175443,
+      "file_name": "000000175443.jpg",
+      "width": 480,
+      "height": 640,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        123.7,
+        255.6,
+        240.2,
+        313.5
+      ],
+      "areaRatio": 0.2451,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000175443.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 189436,
+      "file_name": "000000189436.jpg",
+      "width": 480,
+      "height": 640,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        2.9,
+        56.1,
+        378.2,
+        558.0
+      ],
+      "areaRatio": 0.6871,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000189436.jpg",
+      "classSlug": "teddy_bear"
+    },
+    {
+      "id": 207306,
+      "file_name": "000000207306.jpg",
+      "width": 375,
+      "height": 500,
+      "cocoCategory": "teddy bear",
+      "appItem": "Boneka",
+      "bbox": [
+        46.1,
+        148.3,
+        222.5,
+        205.6
+      ],
+      "areaRatio": 0.244,
+      "localPath": "tools/ml_eval/data/images/teddy_bear/000000207306.jpg",
+      "classSlug": "teddy_bear"
+    }
+  ]
+}

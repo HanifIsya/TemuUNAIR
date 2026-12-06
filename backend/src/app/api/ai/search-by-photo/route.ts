@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { aiAutofill, aiConfigured, composeDescription } from "@/lib/ai";
+import { aiAutofill, aiConfigured, aiUnavailableReason, AI_UNCERTAIN, composeDescription } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { notFound, ok, parseJson, route, unprocessable } from "@/lib/http";
 import { searchReports } from "@/lib/matching/search";
+import { colorCodeFromText, tokenize } from "@/lib/matching/lexical";
 import { PaginationSchema } from "@/lib/pagination";
 import { canAccessUpload, fileUrl, findUploadById } from "@/lib/uploads";
 
@@ -27,11 +28,13 @@ export const POST = route(async (req) => {
   if (!upload || !(await canAccessUpload(user, upload))) throw notFound("Berkas tidak ditemukan.");
   if (upload.visibility !== "public") throw unprocessable("Foto referensi harus berupa foto laporan (purpose=report).");
 
-  if (!aiConfigured()) return ok(UNAVAILABLE);
+  if (!aiConfigured()) return ok({ ...UNAVAILABLE, ...aiUnavailableReason(false) });
   const ai = await aiAutofill(fileUrl(upload.file_key)!);
-  if (!ai) return ok(UNAVAILABLE);
+  if (!ai) return ok({ ...UNAVAILABLE, ...aiUnavailableReason(true) });
   const description = composeDescription(ai);
-  if (!description) return ok(UNAVAILABLE);
+  if (!description || !tokenize(description).some((t) => colorCodeFromText(t) === null)) {
+    return ok({ ...UNAVAILABLE, ...AI_UNCERTAIN });
+  }
 
   const results = await searchReports(user, { q: description, type: body.type, page: body.page, limit: body.limit });
   return ok({

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 // Env diset sebelum modul AI dimuat (env() di-cache per modul; vitest mengisolasi tiap file uji).
 let server: Server;
-let mode: "ok" | "invalid" | "error" | "slow" = "ok";
+let mode: "ok" | "invalid" | "error" | "slow" | "redirect" = "ok";
 let lastAuth: string | undefined;
 let lastBody: unknown;
 
@@ -20,6 +20,10 @@ beforeAll(async () => {
         res.end(JSON.stringify(body));
       };
       if (mode === "error") return send(500, { detail: "boom" });
+      if (mode === "redirect") {
+        res.writeHead(302, { Location: "/autofill" });
+        return res.end();
+      }
       if (mode === "slow") return void setTimeout(() => send(200, { name: "telat" }), 20_000);
       if (req.url === "/autofill") {
         return send(200, mode === "invalid" ? { name: 123 } : { name: "Dompet", category: "dompet", color: "black", attributes: ["kulit"], confidence: 0.9 });
@@ -35,7 +39,7 @@ beforeAll(async () => {
   process.env.DATABASE_URL = "postgres://unused";
   process.env.JWT_SECRET = "x".repeat(40);
   process.env.AI_SERVICE_URL = `http://127.0.0.1:${port}/`;
-  process.env.AI_SERVICE_TOKEN = "rahasia-ai";
+  process.env.AI_SERVICE_TOKEN = "rahasia-ai-" + "x".repeat(32);
 });
 
 afterAll(() => {
@@ -52,7 +56,7 @@ describe("AiService", () => {
     expect(aiConfigured()).toBe(true);
     const r = await aiAutofill("http://localhost:3000/uploads/abc.png");
     expect(r).toMatchObject({ name: "Dompet", category: "dompet", color: "black", confidence: 0.9 });
-    expect(lastAuth).toBe("Bearer rahasia-ai");
+    expect(lastAuth).toBe(`Bearer ${process.env.AI_SERVICE_TOKEN}`);
     expect(lastBody).toEqual({ imageUrl: "http://localhost:3000/uploads/abc.png" });
   });
 
@@ -75,6 +79,12 @@ describe("AiService", () => {
 
   it("HTTP 500 → null (tidak melempar)", async () => {
     mode = "error";
+    const { aiAutofill } = await ai();
+    expect(await aiAutofill("http://x/y.png")).toBeNull();
+  });
+
+  it("redirect tidak diikuti dengan token layanan", async () => {
+    mode = "redirect";
     const { aiAutofill } = await ai();
     expect(await aiAutofill("http://x/y.png")).toBeNull();
   });

@@ -1,5 +1,6 @@
 from PIL import Image
 from fastapi.testclient import TestClient
+import pytest
 
 import main
 
@@ -78,3 +79,58 @@ def test_image_urls_are_allowlisted_and_redirects_are_not_followed(monkeypatch):
     monkeypatch.setenv("AI_ALLOWED_IMAGE_HOSTS", "127.0.0.1")
     assert main._validate_image_url("http://127.0.0.1:9000/image.png?next=https://attacker.example") is None
     assert main.NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://attacker.example") is None
+
+
+def test_health_is_not_ready_without_models(monkeypatch):
+    with client(monkeypatch) as api:
+        assert api.get("/health").json() == {"ok": True, "ready": True}
+        main.app.state.vision = None
+        response = api.get("/health")
+        assert response.status_code == 503
+        assert response.json() == {"ok": False, "ready": False}
+
+
+def test_capacity_rejects_overload_before_downloading_and_recovers(monkeypatch):
+    with client(monkeypatch) as api:
+        def unexpected_download(_):
+            pytest.fail("busy request must not download an image")
+        monkeypatch.setattr(main, "download_image", unexpected_download)
+        headers = {"Authorization": f"Bearer {TEST_TOKEN}"}
+        assert main.app.state.capacity.acquire(blocking=False)
+        try:
+            response = api.post("/autofill", headers=headers, json={"imageUrl": "http://127.0.0.1/photo.png"})
+            assert response.status_code == 503
+            assert response.headers["Retry-After"] == "1"
+            assert api.post("/embed", headers=headers, json={"text": "Dompet"}).status_code == 503
+        finally:
+            main.app.state.capacity.release()
+        assert api.post("/embed", headers=headers, json={"text": "Dompet"}).status_code == 200
+
+
+def test_capacity_is_released_on_download_error(monkeypatch):
+    with client(monkeypatch) as api:
+        def fail(_):
+            raise main.HTTPException(status_code=413, detail="test")
+        monkeypatch.setattr(main, "download_image", fail)
+        headers = {"Authorization": f"Bearer {TEST_TOKEN}"}
+        assert api.post("/autofill", headers=headers, json={"imageUrl": "http://127.0.0.1/photo.png"}).status_code == 413
+        assert api.post("/embed", headers=headers, json={"text": "Dompet"}).status_code == 200
+
+
+@pytest.mark.parametrize("url", [
+    "https://user:password@backend.example.edu/photo.png",
+    "http://backend.example.edu/photo.png", "https://169.254.169.254/latest/meta-data/",
+    "https://backend.example.edu.attacker.example/photo.png",
+])
+def test_unsafe_image_urls_are_rejected(monkeypatch, url):
+    monkeypatch.setenv("AI_ALLOWED_IMAGE_HOSTS", "backend.example.edu,169.254.169.254")
+    with pytest.raises(main.HTTPException) as error:
+        main._validate_image_url(url)
+    assert error.value.status_code == 422
+
+
+def test_non_ascii_invalid_token_is_unauthorized_not_server_error(monkeypatch):
+    monkeypatch.setenv("AI_SERVICE_TOKEN", TEST_TOKEN)
+    with pytest.raises(main.HTTPException) as error:
+        main.require_token("Bearer salah-é")
+    assert error.value.status_code == 401

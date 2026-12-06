@@ -76,6 +76,10 @@ export default async function setup(project: TestProject) {
         DATABASE_URL: dbUrl,
         CORS_ORIGINS: TEST_CORS_ORIGIN,
         STORAGE_DIR: storageDir,
+        STORAGE_DRIVER: "local",
+        AI_REQUIRED: "false",
+        AI_SERVICE_URL: "",
+        AI_SERVICE_TOKEN: "",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

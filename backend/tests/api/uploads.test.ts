@@ -108,7 +108,8 @@ describe("POST /api/ai/autofill", () => {
     const up = await uploadFile(maysha.token, { purpose: "report" });
     const res = await api("POST", "/api/ai/autofill", { token: maysha.token, json: { uploadId: up.body.data.id } });
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ available: false, suggestions: null });
+    expect(res.body.data).toMatchObject({ available: false, suggestions: null, reason: "disabled" });
+    expect(res.body.data.message).toBeTruthy();
   });
 
   it("berkas private orang lain → 404; body tidak valid → 422", async () => {

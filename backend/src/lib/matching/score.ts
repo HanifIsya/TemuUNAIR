@@ -41,6 +41,7 @@ export interface MatchInput {
   occurredTime: string | null; // HH:MM[:SS]
   textEmbedding?: number[] | null;
   imageEmbedding?: number[] | null;
+  embeddingModel?: string | null;
 }
 
 export interface LocationNode {
@@ -172,12 +173,14 @@ export function cosineSimilarity(a: number[] | null | undefined, b: number[] | n
   let na = 0;
   let nb = 0;
   for (let i = 0; i < a.length; i++) {
+    if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) return null;
     dot += a[i]! * b[i]!;
     na += a[i]! * a[i]!;
     nb += b[i]! * b[i]!;
   }
   if (na === 0 || nb === 0) return null;
-  return round3(Math.max(0, dot / Math.sqrt(na * nb)));
+  const cosine = dot / Math.sqrt(na * nb);
+  return Number.isFinite(cosine) ? round3(Math.min(1, Math.max(0, cosine))) : null;
 }
 
 export function bandOf(score: number, config: Pick<MatchConfig, "minScore" | "highScore">): Band {
@@ -202,10 +205,14 @@ export function combine(components: Record<ComponentKey, number | null>, weights
 }
 
 export function scoreMatch(lost: MatchInput, found: MatchInput, config: MatchConfig, tree: LocationTree): MatchResult {
-  const embeddingSemantic = cosineSimilarity(lost.textEmbedding, found.textEmbedding);
+  const compatibleModels = !!lost.embeddingModel && lost.embeddingModel === found.embeddingModel;
+  const embeddingSemantic = compatibleModels ? cosineSimilarity(lost.textEmbedding, found.textEmbedding) : null;
   const semantic = embeddingSemantic ?? lexicalSimilarity(lost, found);
   const attr = attributeSimilarity(lost, found);
-  const visual = cosineSimilarity(lost.imageEmbedding, found.imageEmbedding);
+  // Visual bukan bukti mandiri: kategori dan deskripsi harus mendukung lebih dulu.
+  const visual = compatibleModels && attr.category && semantic >= 0.5
+    ? cosineSimilarity(lost.imageEmbedding, found.imageEmbedding)
+    : null;
   const location = locationSimilarity(lost.locationId, found.locationId, tree);
   const time = timeSimilarity(lost, found, config.dateWindowDays);
 

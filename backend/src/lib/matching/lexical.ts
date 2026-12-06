@@ -20,6 +20,27 @@ const PHRASES: Record<string, string> = {
   "tempat minum": "botol",
   "water bottle": "botol",
   "telepon genggam": "ponsel",
+  "cell phone": "ponsel",
+  "komputer jinjing": "laptop",
+  "usb flash drive": "flashdisk",
+  "usb drive": "flashdisk",
+  "flash drive": "flashdisk",
+  "pen drive": "flashdisk",
+  "papan ketik": "keyboard",
+  "pelindung kepala": "helm",
+  "buku tulis": "buku",
+  "buku catatan": "buku",
+  "tas tangan": "tas",
+  "tas jinjing": "tas",
+  "tote bag": "tas",
+  "stuffed toy": "boneka",
+  "stuffed animal": "boneka",
+  "teddy bear": "boneka",
+  "alat dengar": "earphone",
+  "alas kaki": "sepatu",
+  "remote control": "remote",
+  "kotak makan": "bekal",
+  "lunch box": "bekal",
   "pengisi daya": "charger",
   "power bank": "powerbank",
   "biru dongker": "navy",
@@ -53,6 +74,8 @@ const SYNONYMS: Record<string, string> = {
   ransel: "tas",
   backpack: "tas",
   tote: "tas",
+  handbag: "tas",
+  suitcase: "koper",
   key: "kunci",
   keys: "kunci",
   card: "kartu",
@@ -79,6 +102,18 @@ const SYNONYMS: Record<string, string> = {
   jacket: "jaket",
   hoodie: "jaket",
   book: "buku",
+  flashdisk: "flashdisk",
+  pendrive: "flashdisk",
+  keyboard: "keyboard",
+  helmet: "helm",
+  doll: "boneka",
+  shoes: "sepatu",
+  shoe: "sepatu",
+  sneakers: "sepatu",
+  pengendali: "remote",
+  bracelet: "gelang",
+  ring: "cincin",
+  necklace: "kalung",
   calculator: "kalkulator",
   // warna
   black: "hitam",
@@ -193,6 +228,39 @@ export function expandTokens(text: string): TokenGroup[] {
 /** Token kanonik unik dari teks bebas. */
 export function tokenize(text: string): string[] {
   return expandTokens(text).map((g) => g.canonical);
+}
+
+/** Satu sisipan, penghapusan, substitusi, atau transposisi huruf bersebelahan. */
+function oneEditApart(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < Math.min(a.length, b.length) && a[i] === b[i]) i++;
+  if (a.length !== b.length) {
+    return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+  }
+  return a.slice(i + 1) === b.slice(i + 1) ||
+    (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+}
+
+/**
+ * Fallback typo kueri saja; tidak mengubah token dokumen maupun skor matching.
+ * shortcut: hanya satu edit ke kosakata barang yang tidak ambigu, bukan koreksi merek/OOV umum.
+ */
+export function expandSearchTokens(text: string): TokenGroup[] {
+  const groups = new Map<string, Set<string>>();
+  for (const group of expandTokens(text)) {
+    let canonical = group.canonical;
+    if (!VARIANTS.has(canonical) && /^[a-z]{4,30}$/.test(canonical)) {
+      const matches = [...VARIANTS].filter(([candidate, variants]) =>
+        !COLOR_TOKENS[candidate] && variants.some((v) => /^[a-z]{4,30}$/.test(v) && oneEditApart(canonical, v)),
+      );
+      if (matches.length === 1) canonical = matches[0]![0];
+    }
+    const variants = groups.get(canonical) ?? new Set<string>();
+    for (const v of [...group.variants, ...(VARIANTS.get(canonical) ?? [])]) variants.add(v);
+    groups.set(canonical, variants);
+  }
+  return [...groups].map(([canonical, variants]) => ({ canonical, variants: [...variants] }));
 }
 
 function intersectionSize(a: string[], b: string[]): number {

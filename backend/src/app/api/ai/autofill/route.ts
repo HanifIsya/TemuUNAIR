@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { aiAutofill, aiConfigured } from "@/lib/ai";
+import { aiAutofill, aiConfigured, aiUnavailableReason, AI_UNCERTAIN } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { notFound, ok, parseJson, route, unprocessable } from "@/lib/http";
@@ -22,9 +22,10 @@ export const POST = route(async (req) => {
   if (!upload || !(await canAccessUpload(user, upload))) throw notFound("Berkas tidak ditemukan.");
   if (upload.visibility !== "public") throw unprocessable("Auto-fill hanya untuk foto laporan (purpose=report).");
 
-  if (!aiConfigured()) return ok(UNAVAILABLE);
+  if (!aiConfigured()) return ok({ ...UNAVAILABLE, ...aiUnavailableReason(false) });
   const ai = await aiAutofill(fileUrl(upload.file_key)!);
-  if (!ai) return ok(UNAVAILABLE);
+  if (!ai) return ok({ ...UNAVAILABLE, ...aiUnavailableReason(true) });
+  if (!ai.name && !ai.category) return ok({ ...UNAVAILABLE, ...AI_UNCERTAIN });
 
   // Petakan teks bebas dari AI ke data terkontrol (kategori aktif & kode warna).
   let categoryId: number | null = null;

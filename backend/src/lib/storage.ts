@@ -1,5 +1,7 @@
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { env } from "./env";
+import { HttpError } from "./http";
 
 /** Kunci berkas: hex acak + ekstensi gambar. Satu-satunya bentuk yang boleh menyentuh filesystem. */
 export const FILE_KEY_RE = /^[a-f0-9]{16,64}\.(jpg|png|webp)$/;
@@ -48,10 +50,68 @@ export class LocalStorageDriver implements StorageDriver {
   }
 }
 
+/** VPS uses the same private service token; public/private authorization stays in /uploads. */
+export class VpsStorageDriver implements StorageDriver {
+  constructor(private readonly baseUrl: string, private readonly token: string) {}
+
+  private async request(method: string, key: string, data?: Uint8Array): Promise<Response> {
+    assertKey(key);
+    try {
+      const response = await fetch(`${this.baseUrl.replace(/\/+$/, "")}/files/${key}`, {
+        method,
+        headers: { Authorization: `Bearer ${this.token}`, ...(data ? { "Content-Type": "application/octet-stream" } : {}) },
+        body: data ? new Uint8Array(data) : undefined,
+        redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15_000),
+      });
+      if (response.ok || response.status === 404 && method !== "PUT") return response;
+    } catch {
+      // Do not leak service tokens, URLs, or private file keys in errors.
+    }
+    throw new HttpError(503, "Penyimpanan VPS sedang tidak tersedia. Coba lagi nanti.");
+  }
+
+  async put(key: string, data: Uint8Array): Promise<void> {
+    if (data.length === 0 || data.length > 5 * 1024 * 1024) throw new Error("Ukuran berkas tidak valid");
+    await this.request("PUT", key, data);
+  }
+
+  async get(key: string): Promise<Buffer | null> {
+    const response = await this.request("GET", key);
+    if (response.status === 404) return null;
+    const reader = response.body?.getReader();
+    if (!reader) throw new HttpError(503, "Berkas VPS tidak dapat dibaca.");
+    const chunks: Buffer[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > 5 * 1024 * 1024) {
+          await reader.cancel();
+          throw new Error("Berkas melebihi batas ukuran");
+        }
+        chunks.push(Buffer.from(value));
+      }
+    } catch {
+      throw new HttpError(503, "Berkas VPS tidak dapat dibaca.");
+    }
+    return Buffer.concat(chunks);
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.request("DELETE", key);
+  }
+}
+
 let driver: StorageDriver | null = null;
 
-/** Driver aktif. Saat ini selalu lokal di STORAGE_DIR (default backend/storage/uploads). */
+/** Render Free uses the existing VPS for persistence, never an ephemeral local fallback. */
 export function storage(): StorageDriver {
-  driver ??= new LocalStorageDriver(process.env.STORAGE_DIR || path.resolve(process.cwd(), "storage/uploads"));
+  if (!driver) {
+    driver = env().STORAGE_DRIVER === "vps"
+      ? new VpsStorageDriver(env().AI_SERVICE_URL, env().AI_SERVICE_TOKEN)
+      : new LocalStorageDriver(process.env.STORAGE_DIR || path.resolve(process.cwd(), "storage/uploads"));
+  }
   return driver;
 }

@@ -31,8 +31,22 @@ const EmbedResponse = z.object({
 export type AiEmbedding = z.infer<typeof EmbedResponse>;
 
 export function aiConfigured(): boolean {
-  return env().AI_SERVICE_URL.trim().length > 0;
+  return env().AI_SERVICE_URL.length > 0 && env().AI_SERVICE_TOKEN.length >= 32;
 }
+
+export function aiUnavailableReason(configured: boolean) {
+  return {
+    reason: configured ? "unavailable" : "disabled",
+    message: configured
+      ? "Layanan AI sedang tidak tersedia. Coba pencarian kata kunci atau lengkapi detail manual."
+      : "Layanan AI belum diaktifkan. Coba pencarian kata kunci atau lengkapi detail manual.",
+  };
+}
+
+export const AI_UNCERTAIN = {
+  reason: "uncertain",
+  message: "Barang pada foto belum dikenali dengan yakin. Coba foto lebih jelas atau isi kata kunci manual.",
+};
 
 async function post<S extends z.ZodType>(
   path: string,
@@ -44,26 +58,37 @@ async function post<S extends z.ZodType>(
   const base = env().AI_SERVICE_URL.replace(/\/+$/, "");
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (env().AI_SERVICE_TOKEN) headers.Authorization = `Bearer ${env().AI_SERVICE_TOKEN}`;
+  const startedAt = Date.now();
+  let outcome = "error";
   try {
     const res = await fetch(`${base}${path}`, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
+      redirect: "error",
+      cache: "no-store",
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
+      outcome = `http_${res.status}`;
       console.warn(`[ai] ${path} → HTTP ${res.status}`);
       return null;
     }
     const parsed = schema.safeParse(await res.json());
     if (!parsed.success) {
+      outcome = "invalid_response";
       console.warn(`[ai] ${path} → respons tidak sesuai kontrak`);
       return null;
     }
+    outcome = "ok";
     return parsed.data;
   } catch (err) {
-    console.warn(`[ai] ${path} gagal: ${(err as Error).name === "TimeoutError" ? "timeout" : (err as Error).message}`);
+    outcome = (err as Error).name === "TimeoutError" ? "timeout" : "network_or_response_error";
+    console.warn(`[ai] ${path} gagal: ${(err as Error).name === "TimeoutError" ? "timeout" : "network_or_response_error"}`);
     return null;
+  } finally {
+    // Tidak mencatat token, URL foto, atau deskripsi pengguna.
+    console.info(JSON.stringify({ event: "ai_request", path, outcome, durationMs: Date.now() - startedAt }));
   }
 }
 

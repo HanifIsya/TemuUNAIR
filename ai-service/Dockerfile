@@ -3,7 +3,7 @@ FROM python:3.11-slim AS test
 WORKDIR /app
 COPY requirements-test.txt ./
 RUN pip install --no-cache-dir -r requirements-test.txt
-COPY main.py ./
+COPY main.py file_store.py ./
 COPY tests ./tests
 CMD ["python", "-m", "pytest", "-q", "tests"]
 
@@ -24,7 +24,7 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 
     && pip install --no-cache-dir -r requirements.txt
 
 FROM base AS runtime
-COPY main.py ./
+COPY main.py file_store.py ./
 
 EXPOSE 8000
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

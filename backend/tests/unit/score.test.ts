@@ -114,6 +114,9 @@ describe("komponen", () => {
     expect(cosineSimilarity([1, 0], [1, 0])).toBe(1);
     expect(cosineSimilarity([1, 0], [0, 1])).toBe(0);
     expect(cosineSimilarity([1, 0], [1, 0, 0])).toBeNull();
+    expect(cosineSimilarity([NaN, 0], [1, 0])).toBeNull();
+    expect(cosineSimilarity([Infinity, 0], [1, 0])).toBeNull();
+    expect(cosineSimilarity([0, 0], [1, 0])).toBeNull();
     expect(bandOf(85, DEFAULT_MATCH_CONFIG)).toBe("tinggi");
     expect(bandOf(75, DEFAULT_MATCH_CONFIG)).toBe("tinjau");
     expect(bandOf(74, DEFAULT_MATCH_CONFIG)).toBe("rendah");
@@ -155,8 +158,8 @@ describe("scoreMatch", () => {
 
   it("embedding AI dipakai bila ada: semanticMethod embedding & visual terisi", () => {
     const r = scoreMatch(
-      input({ textEmbedding: [1, 0, 0], imageEmbedding: [0, 1, 0] }),
-      input({ name: "Sesuatu lain", textEmbedding: [1, 0, 0], imageEmbedding: [0, 1, 0] }),
+      input({ textEmbedding: [1, 0, 0], imageEmbedding: [0, 1, 0], embeddingModel: "clip-test" }),
+      input({ name: "Sesuatu lain", textEmbedding: [1, 0, 0], imageEmbedding: [0, 1, 0], embeddingModel: "clip-test" }),
       DEFAULT_MATCH_CONFIG,
       tree,
     );
@@ -170,6 +173,20 @@ describe("scoreMatch", () => {
     const cfg = { ...DEFAULT_MATCH_CONFIG, weights: { semantic: 0, attribute: 1, visual: 0, location: 0, time: 0 } };
     const r = scoreMatch(input(), input({ name: "Payung", description: "x", locationId: 9 }), cfg, tree);
     expect(r.score).toBe(100); // kategori & warna sama
+  });
+
+  it("visual diabaikan bila hanya foto yang mirip, kategori berbeda, atau model tidak kompatibel", () => {
+    const lost = input({ imageEmbedding: [1, 0], embeddingModel: "v1" });
+    for (const found of [
+      input({ name: "Payung merah", description: "Payung lipat", imageEmbedding: [1, 0], embeddingModel: "v1" }),
+      input({ categoryId: 99, imageEmbedding: [1, 0], embeddingModel: "v1" }),
+      input({ textEmbedding: [1, 0], imageEmbedding: [1, 0], embeddingModel: "v2" }),
+      input({ textEmbedding: [1, 0], imageEmbedding: [1, 0], embeddingModel: null }),
+    ]) {
+      const result = scoreMatch(lost, found, DEFAULT_MATCH_CONFIG, tree);
+      expect(result.components.visual).toBeNull();
+      expect(result.matchedAttributes).not.toContain("foto");
+    }
   });
 
   it("ciri khusus / nomor seri tidak memengaruhi skor (bukan input)", () => {

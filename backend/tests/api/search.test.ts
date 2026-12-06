@@ -30,7 +30,7 @@ async function search(token: string, q: string, params: Record<string, string | 
  * Laporan temuan terverifikasi (publik). Istilah, kategori, warna & lokasi sengaja
  * ortogonal terhadap data uji lain supaya tidak memicu match antar-laporan uji.
  */
-async function createFound(token: string, o: { name: string; description: string }) {
+async function createFound(token: string, o: { name: string; description: string; colorCode?: string }) {
   const up = await uploadFile(token, { purpose: "report" });
   const res = await api("POST", "/api/reports", {
     token,
@@ -38,7 +38,7 @@ async function createFound(token: string, o: { name: string; description: string
       type: "found",
       name: o.name,
       categoryId: ids.category("Lainnya"),
-      colorCode: "ungu",
+      colorCode: o.colorCode ?? "ungu",
       colorOther: null,
       locationId: ids.location("FISIP UNAIR"),
       occurredDate: today(),
@@ -138,6 +138,32 @@ describe("GET /api/reports/search (pencocokan deskripsi)", () => {
     expect((await api("GET", `/api/reports/search?q=dompet&sort=populer`, { token: rani.token })).status).toBe(422);
   });
 
+  it("hasil warna-saja/skor nol dibuang SEBELUM total, sort=recent dan paginasi", async () => {
+    const marker = unique("BENDACARI");
+    const a = await createFound(dimas.token, { name: `${marker} Satu`, description: "Benda uji pertama.", colorCode: "navy" });
+    const b = await createFound(dimas.token, { name: `${marker} Dua`, description: "Benda uji kedua.", colorCode: "navy" });
+    const unrelated = await createFound(dimas.token, { name: "Botol metal pengujian", description: "Bukan benda kueri.", colorCode: "navy" });
+    for (const sort of ["relevance", "recent"]) {
+      const first = await search(rani.token, `${marker} biru tua`, { limit: 1, page: 1, sort });
+      const second = await search(rani.token, `${marker} biru tua`, { limit: 1, page: 2, sort });
+      const last = await search(rani.token, `${marker} biru tua`, { limit: 1, page: 3, sort });
+      expect(first.total).toBe(2);
+      expect(second.total).toBe(2);
+      expect(last).toMatchObject({ total: 2, items: [] });
+      expect(new Set([...first.items, ...second.items].map((x: { id: string }) => x.id))).toEqual(new Set([a, b]));
+      expect([...first.items, ...second.items].every((x: { id: string; searchScore: number }) => x.id !== unrelated && x.searchScore > 0)).toBe(true);
+    }
+  });
+
+  it("perluasan SQL menemukan sinonim dan typo walau tidak ada kata warna yang benar", async () => {
+    const id = await createFound(dimas.token, { name: "Flashdisk Sandisk Pengujian", description: "Penyimpanan berkas uji." });
+    for (const q of ["USB drive", "flasdisk"]) {
+      const found = await search(rani.token, q);
+      expect(found.items.map((x: { id: string }) => x.id)).toContain(id);
+      expect(found.items.every((x: { searchScore: number }) => x.searchScore > 0)).toBe(true);
+    }
+  });
+
   it("tidak pernah mencari di ciri khusus / nomor seri", async () => {
     expect((await search(rani.token, ciriKhusus)).total).toBe(0);
     expect((await search(dimas.token, ciriKhusus)).total).toBe(0);
@@ -159,7 +185,8 @@ describe("POST /api/ai/search-by-photo (YOLO + CLIP)", () => {
     const up = await uploadFile(rani.token, { purpose: "report" });
     const res = await api("POST", "/api/ai/search-by-photo", { token: rani.token, json: { uploadId: up.body.data.id } });
     expect(res.status).toBe(200);
-    expect(res.body.data).toMatchObject({ available: false, results: null });
+    expect(res.body.data).toMatchObject({ available: false, results: null, reason: "disabled" });
+    expect(res.body.data.message).toBeTruthy();
   });
 
   it("foto private → 422; berkas tak ada → 404; body salah → 422", async () => {

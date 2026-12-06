@@ -12,6 +12,7 @@ out/
 storage/uploads/*
 !storage/uploads/.gitkeep
 storage/test-uploads/
+storage/production-smoke-uploads/
 
 npm-debug.log*
 coverage/

@@ -15,7 +15,7 @@ import { changeReportStatus } from "../reports";
 import type { ReportStatus } from "../status";
 import { scoreMatch, type LocationTree, type MatchConfig, type MatchInput } from "./score";
 
-export const ALGORITHM_VERSION = "rule-v1";
+export const ALGORITHM_VERSION = "rule-v2";
 /** Pasangan di bawah skor ini tidak disimpan (mengurangi derau di monitoring admin). */
 export const STORE_MIN_SCORE = 40;
 
@@ -114,11 +114,12 @@ interface MatchableRow {
   occurred_time: string | null;
   text_embedding: number[] | null;
   image_embedding: number[] | null;
+  embedding_model: string | null;
 }
 
 // Kolom eksplisit: ciri_khusus / nomor_seri sengaja TIDAK diambil. Tanggal sebagai teks (bebas zona waktu).
 const MATCHABLE_COLUMNS = `id, kode, type, status, reporter_id, name, description, category_id, color_code, color_other,
-  location_id, occurred_date::text AS occurred_date, occurred_time::text AS occurred_time, text_embedding, image_embedding`;
+  location_id, occurred_date::text AS occurred_date, occurred_time::text AS occurred_time, text_embedding, image_embedding, embedding_model`;
 
 function toInput(r: MatchableRow): MatchInput {
   return {
@@ -132,6 +133,7 @@ function toInput(r: MatchableRow): MatchInput {
     occurredTime: r.occurred_time,
     textEmbedding: r.text_embedding,
     imageEmbedding: r.image_embedding,
+    embeddingModel: r.embedding_model,
   };
 }
 

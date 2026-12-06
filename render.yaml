@@ -1,3 +1,4 @@
+# Render remains free; AI and persistent image files use the existing VPS.
 databases:
   - name: temuunair-db
     databaseName: temuunair_db
@@ -5,6 +6,7 @@ databases:
     plan: free
     region: singapore
     postgresMajorVersion: "16"
+    ipAllowList: []
 
 services:
   - type: web
@@ -13,11 +15,13 @@ services:
     plan: free
     region: singapore
     repo: https://github.com/HanifIsya/TemuUNAIR
-    branch: feat/ml-search
+    branch: main
     rootDir: backend
     buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm run db:bootstrap && npx next start -p $PORT
+    # Free services do not support preDeployCommand or persistent disks.
+    startCommand: npm run config:check && npm run db:migrate && npx next start -p $PORT
     healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
     envVars:
       - key: DATABASE_URL
         fromDatabase:
@@ -26,12 +30,16 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://temuunair.onrender.com,https://temuunair-backend.onrender.com,http://localhost:8080,http://localhost:5000,http://localhost:3000
+        sync: false
       - key: APP_URL
-        value: https://temuunair-backend.onrender.com
+        sync: false
+      - key: STORAGE_DRIVER
+        value: vps
+      - key: AI_REQUIRED
+        value: "true"
       - key: AI_SERVICE_URL
-        value: ""
+        sync: false
       - key: AI_SERVICE_TOKEN
-        value: ""
+        sync: false
       - key: NEXT_TELEMETRY_DISABLED
         value: "1"

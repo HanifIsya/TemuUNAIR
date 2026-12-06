@@ -53,3 +53,24 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# ML evaluation (cache/model/dataset besar; dapat dibuat ulang dengan skrip di tools/ml_eval)
+.venv-eval/
+.hf-cache/
+.yolo-cache/
+.pip-cache/
+.data/
+.tmp/
+yolov8n.pt
+ai-service/yolov8n.pt
+tools/ml_eval/data/images/
+tools/ml_eval/out/
+tools/login.png
+/docs/ML-EVALUATION.md
+/docs/PRODUCTION-READINESS.md
+
+# Deployment credentials and private runtime files (never commit).
+**/runtime.env
+**/.env.production
+**/*.key
+**/*.pem
