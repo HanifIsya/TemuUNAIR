@@ -1,9 +1,14 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:typed_data';
 
+import 'package:image_picker/image_picker.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../app/api.dart';
 import '../app/app_state.dart';
 import '../app/icons.dart';
 import '../app/models.dart';
-import '../app/seed.dart';
 import '../app/theme.dart';
 import '../app/utils.dart';
 import '../app/widgets.dart';
@@ -15,18 +20,7 @@ class ChatList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final locked = state.handoverCompleted;
-    final conversations = conversationMeta.values.map((c) {
-      if (c.id == 'dimas' && locked) {
-        return c.copyWith(
-          transactionStatus: 'Selesai',
-          preview: 'Serah terima berhasil. Percakapan dikunci.',
-          time: '13.08',
-          unread: 0,
-        );
-      }
-      return c;
-    }).toList();
+    final conversations = state.conversations;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 112),
@@ -102,12 +96,10 @@ class ChatList extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(13),
                   decoration: BoxDecoration(
-                    color: c.id == 'dimas' && locked
-                        ? const Color(0xFFEDF8F3)
-                        : Colors.white,
+                    color: c.locked ? const Color(0xFFEDF8F3) : Colors.white,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
-                      color: c.id == 'dimas' && locked
+                      color: c.locked
                           ? const Color(0xFFBFE1D4)
                           : AppColors.line,
                     ),
@@ -183,7 +175,7 @@ class ChatList extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      if (c.id == 'dimas' && locked)
+                      if (c.locked)
                         const TIcon('lock', size: 20, color: AppColors.green)
                       else if (c.unread > 0)
                         Container(
@@ -233,18 +225,102 @@ class ChatRoom extends StatefulWidget {
 
 class _ChatRoomState extends State<ChatRoom> {
   final _controller = TextEditingController();
-  bool _attach = false;
-
-  bool get _locked =>
-      widget.conversationId == 'dimas' && widget.state.handoverCompleted;
+  XFile? _attachment;
+  Uint8List? _attachmentBytes;
+  bool _sending = false;
 
   Conversation get _conversation {
-    final base =
-        conversationMeta[widget.conversationId] ?? conversationMeta['dimas']!;
-    if (_locked) {
-      return base.copyWith(transactionStatus: 'Selesai');
+    for (final c in widget.state.conversations) {
+      if (c.id == widget.conversationId) return c;
     }
-    return base;
+    return Conversation(
+      id: widget.conversationId,
+      name: 'Percakapan',
+      initials: 'TU',
+      affiliation: '',
+      itemId: '',
+      itemName: '',
+      itemImage: '',
+      reportStatus: '',
+      transactionStatus: '',
+      preview: '',
+      time: '',
+      unread: 0,
+    );
+  }
+
+  bool get _locked => _conversation.locked;
+
+  Widget _itemImage(
+    String url, {
+    required double width,
+    required double height,
+  }) {
+    final fallback = Container(
+      width: width,
+      height: height,
+      color: const Color(0xFFEAF2FF),
+      alignment: Alignment.center,
+      child: const TIcon('image', size: 22, color: AppColors.blue),
+    );
+    if (url.isEmpty) return fallback;
+    Widget errorBuilder(
+      BuildContext context,
+      Object error,
+      StackTrace? stackTrace,
+    ) => fallback;
+    return url.startsWith('http')
+        ? Image.network(
+            url,
+            width: width,
+            height: height,
+            fit: BoxFit.cover,
+            headers: widget.state.api.headersForUrl(url),
+            errorBuilder: errorBuilder,
+          )
+        : Image.asset(
+            url,
+            width: width,
+            height: height,
+            fit: BoxFit.cover,
+            errorBuilder: errorBuilder,
+          );
+  }
+
+  Future<void> _pickAttachment() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _attachment = picked;
+        _attachmentBytes = bytes;
+      });
+    } catch (_) {
+      widget.state.showToast('Foto tidak dapat dibuka. Coba pilih foto lain.');
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.state.activeConversationId = widget.conversationId;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await widget.state.loadMessages(widget.conversationId);
+      final list = widget.state.messages[widget.conversationId] ?? [];
+      if (list.isNotEmpty) {
+        await widget.state.markConversationRead(
+          widget.conversationId,
+          list.last.id,
+        );
+      }
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -253,13 +329,42 @@ class _ChatRoomState extends State<ChatRoom> {
     super.dispose();
   }
 
-  void _send() {
-    if (_locked) return;
+  Future<void> _send() async {
+    if (_locked || _sending) return;
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
-    widget.state.addMessage(widget.conversationId, text);
-    _controller.clear();
-    setState(() {});
+    final attachment = _attachment;
+    final bytes = _attachmentBytes;
+    if (text.isEmpty && (attachment == null || bytes == null)) return;
+    setState(() => _sending = true);
+    try {
+      int? uploadId;
+      if (attachment != null && bytes != null) {
+        final upload = await widget.state.uploadImage(
+          bytes,
+          attachment.name.isEmpty ? 'lampiran.jpg' : attachment.name,
+          'chat',
+        );
+        uploadId = upload.id;
+      }
+      await widget.state.sendMessage(
+        widget.conversationId,
+        text,
+        attachmentUploadId: uploadId,
+      );
+      _controller.clear();
+      if (mounted) {
+        setState(() {
+          _attachment = null;
+          _attachmentBytes = null;
+        });
+      }
+    } on ApiException catch (err) {
+      widget.state.showToast(err.message);
+    } catch (_) {
+      widget.state.showToast('Pesan gagal dikirim.');
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   @override
@@ -327,11 +432,10 @@ class _ChatRoomState extends State<ChatRoom> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
-                        child: Image.asset(
+                        child: _itemImage(
                           conversation.itemImage,
                           width: 54,
                           height: 54,
-                          fit: BoxFit.cover,
                         ),
                       ),
                       const SizedBox(width: 9),
@@ -373,23 +477,28 @@ class _ChatRoomState extends State<ChatRoom> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 17, 20, 12),
             children: [
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE7EBF1),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: const Text(
-                    'Hari ini',
-                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+              if (messages.isNotEmpty && messages.first.createdAt != null)
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE7EBF1),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      formatIndonesianDate(messages.first.createdAt!.toLocal()),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 9),
+              if (messages.isNotEmpty && messages.first.createdAt != null)
+                const SizedBox(height: 9),
               for (final message in messages)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 9),
@@ -414,16 +523,45 @@ class _ChatRoomState extends State<ChatRoom> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            message.text,
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.55,
-                              color: message.mine
-                                  ? Colors.white
-                                  : AppColors.ink,
+                          if (message.kind == 'image' &&
+                              message.attachmentUrl != null)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(9),
+                              child: Image.network(
+                                message.attachmentUrl!,
+                                width: 220,
+                                height: 170,
+                                fit: BoxFit.cover,
+                                headers: widget.state.api.headersForUrl(
+                                  message.attachmentUrl!,
+                                ),
+                                errorBuilder: (_, _, _) => const SizedBox(
+                                  width: 220,
+                                  height: 90,
+                                  child: Center(
+                                    child: TIcon(
+                                      'image',
+                                      size: 28,
+                                      color: AppColors.muted,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
+                          if (message.text.isNotEmpty) ...[
+                            if (message.kind == 'image')
+                              const SizedBox(height: 6),
+                            Text(
+                              message.text,
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.55,
+                                color: message.mine
+                                    ? Colors.white
+                                    : AppColors.ink,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 4),
                           Align(
                             alignment: Alignment.centerRight,
@@ -495,7 +633,7 @@ class _ChatRoomState extends State<ChatRoom> {
                             ),
                             const SizedBox(height: 4),
                             const Text(
-                              'Serah terima berhasil diverifikasi pada 12 Oktober 2025, 13.08 WIB. Percakapan ini dikunci.',
+                              'Serah terima telah selesai diverifikasi. Percakapan ini dikunci.',
                               style: TextStyle(
                                 fontSize: 12,
                                 height: 1.5,
@@ -564,7 +702,7 @@ class _ChatRoomState extends State<ChatRoom> {
             ],
           ),
         ),
-        if (!_locked && _attach)
+        if (!_locked && _attachmentBytes != null && _attachment != null)
           Container(
             margin: const EdgeInsets.fromLTRB(14, 0, 14, 6),
             padding: const EdgeInsets.all(8),
@@ -577,22 +715,27 @@ class _ChatRoomState extends State<ChatRoom> {
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: Image.asset(
-                    conversation.itemImage,
+                  child: Image.memory(
+                    _attachmentBytes!,
                     width: 42,
                     height: 42,
                     fit: BoxFit.cover,
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'foto-barang.jpg',
+                    _attachment!.name.isEmpty
+                        ? 'Lampiran foto'
+                        : _attachment!.name,
                     style: TextStyle(fontSize: 12, color: AppColors.ink),
                   ),
                 ),
                 Tap(
-                  onTap: () => setState(() => _attach = false),
+                  onTap: () => setState(() {
+                    _attachment = null;
+                    _attachmentBytes = null;
+                  }),
                   child: const TIcon('close', size: 18, color: AppColors.muted),
                 ),
               ],
@@ -631,7 +774,7 @@ class _ChatRoomState extends State<ChatRoom> {
             child: Row(
               children: [
                 Tap(
-                  onTap: () => setState(() => _attach = true),
+                  onTap: _sending ? null : _pickAttachment,
                   child: const TIcon('image', size: 22, color: AppColors.muted),
                 ),
                 const SizedBox(width: 8),
@@ -696,8 +839,12 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
   String _date = '';
   String _time = '';
   String _location = '';
-  final _note = TextEditingController();
+  int? _locationId;
+  String? _dateIso;
+  String? _timeValue;
   bool _error = false;
+  bool _submitting = false;
+  final _note = TextEditingController();
 
   @override
   void dispose() {
@@ -705,12 +852,36 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
     super.dispose();
   }
 
-  void _submit() {
-    if (_date.isEmpty || _time.isEmpty || _location.isEmpty) {
+  Future<void> _submit() async {
+    if (_dateIso == null ||
+        _timeValue == null ||
+        _locationId == null ||
+        widget.state.activeConversationId == null) {
       setState(() => _error = true);
       return;
     }
-    widget.state.go('appointment-confirm');
+    setState(() {
+      _error = false;
+      _submitting = true;
+    });
+    try {
+      final handover = await widget.state.createHandover(
+        widget.state.activeConversationId!,
+        scheduledDate: _dateIso!,
+        scheduledTime: _timeValue!,
+        meetingLocationId: _locationId!,
+        note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+      );
+      widget.state.activeHandover = handover;
+      if (!mounted) return;
+      widget.state.go('appointment-confirm');
+    } on ApiException catch (err) {
+      widget.state.showToast(err.message);
+    } catch (_) {
+      widget.state.showToast('Gagal mengajukan jadwal.');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
@@ -767,20 +938,21 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
               Expanded(
                 child: TField(
                   label: 'Tanggal',
-                  child: _picker(
-                    _date.isEmpty ? 'Pilih tanggal' : _date,
-                    () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: DateTime.now(),
-                        firstDate: DateTime(DateTime.now().year - 1),
-                        lastDate: DateTime(DateTime.now().year + 1),
-                      );
-                      if (picked != null) {
-                        setState(() => _date = formatIndonesianDate(picked));
-                      }
-                    },
-                  ),
+                  child: _picker(_date.isEmpty ? 'Pilih tanggal' : _date, () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: DateTime.now(),
+                      firstDate: DateTime(DateTime.now().year - 1),
+                      lastDate: DateTime(DateTime.now().year + 1),
+                    );
+                    if (picked != null) {
+                      setState(() {
+                        _date = formatIndonesianDate(picked);
+                        _dateIso =
+                            '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                      });
+                    }
+                  }),
                 ),
               ),
               const SizedBox(width: 10),
@@ -793,10 +965,12 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
                       initialTime: TimeOfDay.now(),
                     );
                     if (picked != null) {
-                      setState(
-                        () => _time =
-                            '${picked.hour.toString().padLeft(2, '0')}.${picked.minute.toString().padLeft(2, '0')}',
-                      );
+                      setState(() {
+                        _timeValue =
+                            '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+                        _time =
+                            '${picked.hour.toString().padLeft(2, '0')}.${picked.minute.toString().padLeft(2, '0')}';
+                      });
                     }
                   }),
                 ),
@@ -809,12 +983,29 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
             child: _dropdown(
               _location,
               [
-                'Pos Satpam Kampus B',
-                'Lobby Perpustakaan',
-                'Kantor Lost & Found',
+                for (final p
+                    in (widget.state.meta.meetingPoints.isNotEmpty
+                        ? widget.state.meta.meetingPoints
+                        : widget.state.meta.locations.where(
+                            (l) => l.isMeetingPoint,
+                          )))
+                  p.name,
               ],
               'Pilih lokasi',
-              (v) => setState(() => _location = v),
+              (v) {
+                setState(() {
+                  _location = v;
+                  final points = widget.state.meta.meetingPoints.isNotEmpty
+                      ? widget.state.meta.meetingPoints
+                      : widget.state.meta.locations
+                            .where((l) => l.isMeetingPoint)
+                            .toList();
+                  _locationId = points
+                      .where((p) => p.name == v)
+                      .firstOrNull
+                      ?.id;
+                });
+              },
             ),
           ),
           const SizedBox(height: 16),
@@ -838,22 +1029,32 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
           ),
           const SizedBox(height: 24),
           TButton(
-            onTap: _submit,
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Kirim usulan',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
+            onTap: _submitting ? null : _submit,
+            disabled: _submitting,
+            child: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Kirim usulan',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      SizedBox(width: 9),
+                      TIcon('next', size: 18, color: Colors.white),
+                    ],
                   ),
-                ),
-                SizedBox(width: 9),
-                TIcon('next', size: 18, color: Colors.white),
-              ],
-            ),
           ),
         ],
       ),
@@ -925,6 +1126,13 @@ class AppointmentConfirm extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    var recipientName = 'pihak terkait';
+    for (final conversation in state.conversations) {
+      if (conversation.id == state.activeConversationId) {
+        recipientName = conversation.name;
+        break;
+      }
+    }
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 112),
       child: Column(
@@ -958,41 +1166,56 @@ class AppointmentConfirm extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Dimas akan menerima notifikasi dan dapat menyetujui atau mengajukan jadwal baru.',
+          Text(
+            '$recipientName akan menerima notifikasi dan dapat menyetujui atau mengajukan jadwal baru.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 14, height: 1.6, color: AppColors.muted),
           ),
           const SizedBox(height: 20),
-          _summary(const [
-            ['Tanggal', '12 Oktober 2025'],
-            ['Waktu', '13.00 WIB'],
-            ['Lokasi', 'Pos Satpam Kampus B'],
-            ['Barang', 'AirPods Pro Gen 2'],
+          _summary([
+            ['Tanggal', state.activeHandover?.dateLabel ?? '-'],
+            ['Waktu', state.activeHandover?.timeLabel ?? '-'],
+            ['Lokasi', state.activeHandover?.location ?? '-'],
+            ['Barang', state.activeHandover?.itemName ?? '-'],
           ]),
           TButton(
-            onTap: () => state.go('qr-code'),
-            child: const Row(
+            onTap: () => state.go(
+              state.activeHandover?.canShowQr == true ? 'qr-code' : 'chat',
+            ),
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Simulasikan persetujuan',
-                  style: TextStyle(
+                  state.activeHandover?.canShowQr == true
+                      ? 'Tampilkan QR'
+                      : 'Kembali ke percakapan',
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                SizedBox(width: 9),
-                TIcon('next', size: 18, color: Colors.white),
+                const SizedBox(width: 9),
+                const TIcon('next', size: 18, color: Colors.white),
               ],
             ),
           ),
           const SizedBox(height: 8),
           TButton(
             kind: 'ghost',
-            label: 'Kembali ke percakapan',
-            onTap: () => state.go('chat-room'),
+            label: 'Muat status terbaru',
+            onTap: () async {
+              final id = state.activeHandover?.id;
+              if (id == null) return;
+              try {
+                state.activeHandover = await state.loadHandover(id);
+                state.showToast(
+                  'Status diperbarui: ${state.activeHandover!.statusLabel}',
+                );
+              } on ApiException catch (err) {
+                state.showToast(err.message);
+              }
+            },
           ),
         ],
       ),
@@ -1000,57 +1223,72 @@ class AppointmentConfirm extends StatelessWidget {
   }
 }
 
-class QRPage extends StatelessWidget {
+class QRPage extends StatefulWidget {
   const QRPage({super.key, required this.state});
 
   final AppState state;
 
-  static const Set<int> _on = {
-    0,
-    1,
-    2,
-    7,
-    8,
-    9,
-    14,
-    15,
-    16,
-    4,
-    5,
-    6,
-    11,
-    12,
-    13,
-    18,
-    19,
-    20,
-    24,
-    25,
-    30,
-    32,
-    34,
-    36,
-    38,
-    40,
-    42,
-    43,
-    44,
-    46,
-    48,
-  };
+  @override
+  State<QRPage> createState() => _QRPageState();
+}
+
+class _QRPageState extends State<QRPage> {
+  Map<String, dynamic>? _qr;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    final id = widget.state.activeHandover?.id;
+    if (id == null) {
+      setState(() {
+        _loading = false;
+        _error = 'Tidak ada serah terima aktif. Buka dari percakapan.';
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final qr = await widget.state.handoverQr(id);
+      if (!mounted) return;
+      setState(() {
+        _qr = qr;
+        _loading = false;
+      });
+    } on ApiException catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = err.message;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final expires = _qr?['expiresAt']?.toString();
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 112),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppHeader(title: 'QR serah terima', back: true, onBack: state.back),
+          AppHeader(
+            title: 'QR serah terima',
+            back: true,
+            onBack: widget.state.back,
+          ),
           const Center(child: TBadge('JADWAL DISETUJUI', tone: 'green')),
           const SizedBox(height: 12),
           const Text(
-            'Tunjukkan kode ini',
+            'Tunjukkan QR ini',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 27,
@@ -1060,80 +1298,91 @@ class QRPage extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Pihak penerima memindai QR untuk memverifikasi serah terima.',
+            'Penemu atau petugas memindai QR ini untuk memverifikasi serah terima.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 14, height: 1.6, color: AppColors.muted),
           ),
           const SizedBox(height: 22),
-          Center(
-            child: Container(
-              width: 205,
-              height: 205,
-              padding: const EdgeInsets.all(15),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x241C345B),
-                    blurRadius: 30,
-                    offset: Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Column(
-                children: [
-                  for (var row = 0; row < 7; row++)
-                    Expanded(
-                      child: Row(
-                        children: [
-                          for (var col = 0; col < 7; col++)
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.all(2),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: _on.contains(row * 7 + col)
-                                        ? AppColors.navy
-                                        : Colors.white,
-                                    borderRadius: BorderRadius.circular(2),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 60),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_error != null)
+            InlineError(_error!)
+          else ...[
+            Center(
+              child: Container(
+                width: 225,
+                height: 225,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x241C345B),
+                      blurRadius: 30,
+                      offset: Offset(0, 8),
                     ),
-                ],
+                  ],
+                ),
+                child: QrImageView(
+                  data: _qr?['qrPayload']?.toString() ?? '',
+                  version: QrVersions.auto,
+                  backgroundColor: Colors.white,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 14),
-          const Center(child: TBadge('TRX-UNAIR-90241', tone: 'blue')),
-          const SizedBox(height: 20),
-          _summary(const [
-            ['Barang', 'AirPods Pro Gen 2'],
-            ['Berlaku hingga', '12 Okt, 13.30 WIB'],
-          ]),
-          TButton(
-            onTap: () => state.go('qr-scanner'),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TIcon('camera', size: 18, color: Colors.white),
-                SizedBox(width: 8),
-                Text(
-                  'Buka pemindai QR',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
+            const SizedBox(height: 14),
+            Center(
+              child: TBadge(
+                _qr?['handoverId']?.toString() ?? '-',
+                tone: 'blue',
+              ),
             ),
-          ),
+            const SizedBox(height: 20),
+            _summary([
+              [
+                'Barang',
+                (_qr?['item'] is Map
+                        ? (_qr!['item'] as Map)['name']?.toString()
+                        : null) ??
+                    '-',
+              ],
+              [
+                'Berlaku hingga',
+                expires == null ? '-' : _formatExpiry(expires),
+              ],
+            ]),
+            TButton(kind: 'secondary', label: 'Perbarui kode QR', onTap: _load),
+            const SizedBox(height: 8),
+            TButton(
+              label: 'Kembali ke percakapan',
+              onTap: () => widget.state.go('chat'),
+            ),
+          ],
         ],
+      ),
+    );
+  }
+
+  String _formatExpiry(String iso) {
+    final date = DateTime.tryParse(iso)?.toLocal();
+    if (date == null) return iso;
+    return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')} ${date.hour.toString().padLeft(2, '0')}.${date.minute.toString().padLeft(2, '0')}';
+  }
+
+  Widget _summary(List<List<String>> rows) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        children: [for (final row in rows) RowItem(a: row[0], b: row[1])],
       ),
     );
   }
@@ -1148,32 +1397,50 @@ class ScannerScreen extends StatefulWidget {
   State<ScannerScreen> createState() => _ScannerScreenState();
 }
 
-class _ScannerScreenState extends State<ScannerScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  bool _scanning = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
-  }
+class _ScannerScreenState extends State<ScannerScreen> {
+  final _manual = TextEditingController();
+  bool _processing = false;
+  String? _error;
+  String? _lastPayload;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _manual.dispose();
     super.dispose();
   }
 
-  Future<void> _scan() async {
-    setState(() => _scanning = true);
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    if (!mounted) return;
-    widget.state.completeHandover();
-    widget.state.go('handover-complete');
+  Future<void> _handle(String payload) async {
+    final value = payload.trim();
+    if (value.isEmpty || _processing || value == _lastPayload) return;
+    _lastPayload = value;
+    setState(() {
+      _processing = true;
+      _error = null;
+    });
+    try {
+      final result = await widget.state.scanHandover(
+        value,
+        handoverId: widget.state.activeHandover?.id,
+      );
+      final handover = result['handover'];
+      if (handover is Map<String, dynamic>) {
+        widget.state.activeHandover = Handover.fromJson(handover);
+      }
+      if (!mounted) return;
+      widget.state.go('handover-complete');
+    } on ApiException catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _processing = false;
+        _error = err.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _processing = false;
+        _error = 'QR tidak dapat diverifikasi.';
+      });
+    }
   }
 
   @override
@@ -1183,7 +1450,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
       child: SingleChildScrollView(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Align(
               alignment: Alignment.centerLeft,
@@ -1202,9 +1469,10 @@ class _ScannerScreenState extends State<ScannerScreen>
                 ),
               ),
             ),
-            const SizedBox(height: 45),
+            const SizedBox(height: 30),
             const Text(
               'Pindai QR serah terima',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 25,
@@ -1213,181 +1481,72 @@ class _ScannerScreenState extends State<ScannerScreen>
             ),
             const SizedBox(height: 8),
             const Text(
-              'Arahkan kamera ke kode QR pihak lain.',
+              'Arahkan kamera ke kode QR milik pemilik barang.',
+              textAlign: TextAlign.center,
               style: TextStyle(color: Color(0xFFBBC7D9), fontSize: 13),
             ),
-            const SizedBox(height: 35),
-            SizedBox(
-              width: 270,
-              height: 270,
-              child: Stack(
-                children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      border: Border.all(color: const Color(0x35FFFFFF)),
-                      color: const Color(0x08FFFFFF),
-                    ),
-                  ),
-                  ..._corners(),
-                  AnimatedBuilder(
-                    animation: _controller,
-                    builder: (context, _) {
-                      return Positioned(
-                        left: 10,
-                        right: 10,
-                        top: 10 + _controller.value * 240,
-                        child: Container(
-                          height: 2,
-                          decoration: const BoxDecoration(
-                            color: AppColors.yellow,
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.yellow,
-                                blurRadius: 12,
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ],
+            const SizedBox(height: 24),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: SizedBox(
+                height: 280,
+                child: MobileScanner(
+                  onDetect: (capture) {
+                    if (capture.barcodes.isEmpty) return;
+                    final raw = capture.barcodes.first.rawValue;
+                    if (raw != null) _handle(raw);
+                  },
+                ),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
             Text(
-              _scanning
-                  ? 'Memverifikasi kode transaksi...'
-                  : 'Pastikan kode berada di dalam bingkai.',
+              _processing
+                  ? 'Memverifikasi kode transaksi…'
+                  : 'Atau tempelkan kode QR secara manual.',
+              textAlign: TextAlign.center,
               style: const TextStyle(color: Color(0xFFBBC7D9), fontSize: 13),
             ),
-            const SizedBox(height: 24),
-            TButton(
-              onTap: _scanning ? null : _scan,
-              disabled: _scanning,
-              child: _scanning
-                  ? const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        ),
-                        SizedBox(width: 9),
-                        Text(
-                          'Memindai...',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    )
-                  : const Text(
-                      'Simulasikan pemindaian',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-            ),
-            const SizedBox(height: 15),
-            Tap(
-              onTap: () => widget.state.go('qr-error'),
-              child: const Text(
-                'Simulasikan QR tidak valid',
-                style: TextStyle(color: Color(0xFFE5B9BD), fontSize: 12),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _manual,
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+              decoration: InputDecoration(
+                hintText: 'temuunair:v1:TRX-...',
+                hintStyle: const TextStyle(color: Color(0xFF7F8CA3)),
+                filled: true,
+                fillColor: const Color(0xFF162136),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(13),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
+            const SizedBox(height: 10),
+            TButton(
+              onTap: _processing ? null : () => _handle(_manual.text),
+              disabled: _processing,
+              child: Text(
+                _processing ? 'Memverifikasi…' : 'Verifikasi kode',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFFE5B9BD), fontSize: 13),
+              ),
+            ],
           ],
         ),
       ),
     );
-  }
-
-  List<Widget> _corners() {
-    const length = 45.0;
-    const thickness = 4.0;
-    return [
-      Positioned(
-        left: -3,
-        top: -3,
-        child: Container(
-          width: length,
-          height: thickness,
-          color: AppColors.yellow,
-        ),
-      ),
-      Positioned(
-        left: -3,
-        top: -3,
-        child: Container(
-          width: thickness,
-          height: length,
-          color: AppColors.yellow,
-        ),
-      ),
-      Positioned(
-        right: -3,
-        top: -3,
-        child: Container(
-          width: length,
-          height: thickness,
-          color: AppColors.yellow,
-        ),
-      ),
-      Positioned(
-        right: -3,
-        top: -3,
-        child: Container(
-          width: thickness,
-          height: length,
-          color: AppColors.yellow,
-        ),
-      ),
-      Positioned(
-        left: -3,
-        bottom: -3,
-        child: Container(
-          width: length,
-          height: thickness,
-          color: AppColors.yellow,
-        ),
-      ),
-      Positioned(
-        left: -3,
-        bottom: -3,
-        child: Container(
-          width: thickness,
-          height: length,
-          color: AppColors.yellow,
-        ),
-      ),
-      Positioned(
-        right: -3,
-        bottom: -3,
-        child: Container(
-          width: length,
-          height: thickness,
-          color: AppColors.yellow,
-        ),
-      ),
-      Positioned(
-        right: -3,
-        bottom: -3,
-        child: Container(
-          width: thickness,
-          height: length,
-          color: AppColors.yellow,
-        ),
-      ),
-    ];
   }
 }
 
@@ -1402,9 +1561,16 @@ class HandoverComplete extends StatefulWidget {
 
 class _HandoverCompleteState extends State<HandoverComplete> {
   int _rating = 0;
+  bool _sending = false;
+  bool _sent = false;
 
   @override
   Widget build(BuildContext context) {
+    final handover = widget.state.activeHandover;
+    final completed = handover?.completedAt?.toLocal();
+    final completedLabel = completed == null
+        ? 'Serah terima telah dicatat.'
+        : 'Serah terima dicatat pada ${completed.day.toString().padLeft(2, '0')}/${completed.month.toString().padLeft(2, '0')}/${completed.year} ${completed.hour.toString().padLeft(2, '0')}.${completed.minute.toString().padLeft(2, '0')}.';
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 112),
       child: Column(
@@ -1437,28 +1603,34 @@ class _HandoverCompleteState extends State<HandoverComplete> {
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Serah terima telah dicatat pada 12 Oktober 2025, 13.08 WIB.',
+          Text(
+            completedLabel,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, height: 1.6, color: AppColors.muted),
+            style: const TextStyle(
+              fontSize: 14,
+              height: 1.6,
+              color: AppColors.muted,
+            ),
           ),
           const SizedBox(height: 20),
-          _summary(const [
-            ['Referensi', 'TRX-UNAIR-90241'],
-            ['Barang', 'AirPods Pro Gen 2'],
-            ['Lokasi', 'Pos Satpam Kampus B'],
+          _summary([
+            ['Referensi', handover?.id ?? '-'],
+            ['Barang', handover?.itemName ?? '-'],
+            ['Lokasi', handover?.location ?? '-'],
           ]),
           SectionTitle(
-            title: _rating > 0
+            title: _sent
                 ? 'Terima kasih! Rating $_rating/5'
-                : 'Bagaimana pengalamanmu?',
+                : (_rating > 0
+                      ? 'Rating $_rating/5'
+                      : 'Bagaimana pengalamanmu?'),
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               for (var i = 1; i <= 5; i++)
                 Tap(
-                  onTap: () => setState(() => _rating = i),
+                  onTap: _sent ? null : () => setState(() => _rating = i),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Text(
@@ -1474,6 +1646,31 @@ class _HandoverCompleteState extends State<HandoverComplete> {
                 ),
             ],
           ),
+          if (_rating > 0 && !_sent) ...[
+            const SizedBox(height: 12),
+            TButton(
+              label: _sending ? 'Mengirim…' : 'Kirim rating',
+              onTap: _sending
+                  ? null
+                  : () async {
+                      final id = handover?.id;
+                      if (id == null) return;
+                      setState(() => _sending = true);
+                      try {
+                        widget.state.activeHandover = await widget.state
+                            .rateHandover(id, _rating);
+                        widget.state.showToast(
+                          'Rating terkirim. Terima kasih!',
+                        );
+                        if (mounted) setState(() => _sent = true);
+                      } on ApiException catch (err) {
+                        widget.state.showToast(err.message);
+                      } finally {
+                        if (mounted) setState(() => _sending = false);
+                      }
+                    },
+            ),
+          ],
           const SizedBox(height: 20),
           TButton(
             label: 'Kembali ke beranda',

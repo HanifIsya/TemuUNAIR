@@ -1,5 +1,3 @@
-import 'seed.dart';
-
 const List<String> _months = [
   'Januari',
   'Februari',
@@ -23,26 +21,6 @@ String formatTime(DateTime time) {
   final h = time.hour.toString().padLeft(2, '0');
   final m = time.minute.toString().padLeft(2, '0');
   return '$h.$m';
-}
-
-String imageForCategory(String category, {bool fallbackBackpack = true}) {
-  switch (category) {
-    case 'Botol minum':
-      return imgTumbler;
-    case 'Dokumen':
-      return imgStudentId;
-    case 'Aksesoris':
-    case 'Aksesori':
-      return imgWallet;
-    case 'Dompet':
-      return imgWallet;
-    case 'Elektronik':
-      return imgEarbuds;
-    case 'Tas':
-      return imgBackpack;
-    default:
-      return fallbackBackpack ? imgBackpack : imgBackpack;
-  }
 }
 
 String initialsOf(String name) {

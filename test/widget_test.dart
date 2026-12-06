@@ -1,7 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:isit/app/api.dart';
+import 'package:isit/app/app_state.dart';
 import 'package:isit/main.dart';
+
+import 'test_api.dart';
 
 void main() {
   testWidgets('Temu UNAIR app boots', (WidgetTester tester) async {
@@ -12,8 +17,10 @@ void main() {
   });
 
   testWidgets('login reaches user home', (WidgetTester tester) async {
-    await tester.pumpWidget(const TemuApp());
-    await tester.pump(const Duration(milliseconds: 1900));
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState(api: ApiClient(client: createTestApiClient()))
+      ..publicRoute = 'login';
+    await tester.pumpWidget(TemuApp(state: state));
     await tester.pump();
 
     expect(find.text('Selamat Datang di Temu UNAIR!'), findsOneWidget);
@@ -27,6 +34,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1000));
     await tester.pump();
 
-    expect(find.text('Halo, Maysha'), findsOneWidget);
+    expect(find.textContaining('Halo, Maysha'), findsOneWidget);
   });
 }

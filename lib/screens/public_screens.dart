@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../app/api.dart';
 import '../app/app_state.dart';
 import '../app/icons.dart';
 import '../app/models.dart';
@@ -289,17 +290,24 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     setState(() => _loading = true);
-    await Future<void>.delayed(const Duration(milliseconds: 900));
-    if (!mounted) return;
-    if (password == 'salah') {
+    try {
+      await widget.state.login(id, password, _role, remember: _remember);
+      if (!mounted) return;
+      setState(() => _loading = false);
+    } on ApiException catch (err) {
+      if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Identitas atau kata sandi tidak sesuai. Coba kembali.';
+        _error = err.message;
       });
-      return;
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error =
+            'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.';
+      });
     }
-    setState(() => _loading = false);
-    widget.state.login(_role);
   }
 
   @override
@@ -488,7 +496,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(width: 9),
                     const Expanded(
                       child: Text(
-                        'Identitas diverifikasi melalui konsep autentikasi Cybercampus. Demo ini menggunakan simulasi lokal.',
+                        'Gunakan NIM/NIP dan kata sandi akun Temu UNAIR yang terdaftar.',
                         style: TextStyle(
                           fontSize: 12,
                           height: 1.5,

@@ -1,53 +1,317 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'api.dart';
 import 'models.dart';
-import 'seed.dart';
 
 class AppState extends ChangeNotifier {
+  AppState({ApiClient? api}) : api = api ?? ApiClient() {
+    this.api.onUnauthorized = _onUnauthorized;
+  }
+
+  final ApiClient api;
+
   Role? session;
   String publicRoute = 'splash';
   List<String> stack = ['home'];
 
-  List<Report> reports = List<Report>.from(seedReports);
-  List<InventoryItem> inventory = List<InventoryItem>.from(seedInventory);
-  String adminReportQuery = '';
+  UserProfile? me;
+  AppMeta meta = const AppMeta();
+  Map<String, dynamic> summary = const {};
+
+  /// Daftar utama sesuai peran: feed publik (user) atau seluruh laporan (admin).
+  List<Report> reports = [];
+  List<Report> recommendations = [];
+  List<Report> myReports = [];
+  List<Report> savedReports = [];
+  final Map<String, Report> _reportCache = {};
+
+  List<InventoryItem> inventory = [];
+  List<Conversation> conversations = [];
+  final Map<String, List<Message>> messages = {};
+  List<AppNotification> notifications = [];
+
+  List<Claim> claims = [];
+  List<Claim> claimsToReview = [];
+  List<Handover> handovers = [];
+  Handover? activeHandover;
+  String? activeConversationId;
+
+  Map<String, dynamic> dashboard = const {};
+  Map<String, dynamic> analytics = const {};
+  Map<String, dynamic> statistics = const {};
+  Map<String, dynamic> matchConfig = const {};
+  List<Map<String, dynamic>> adminUsers = [];
+  Map<String, dynamic> adminUserDetail = const {};
+  List<Map<String, dynamic>> activityLogs = [];
+  List<Map<String, dynamic>> contentFlags = [];
+  List<Map<String, dynamic>> inventoryHistory = [];
+
   final Set<String> saved = <String>{};
+  List<String> recentSearches = [];
 
-  final Map<String, List<Message>> messages = {
-    'dimas': List<Message>.from(seedDimasMessages),
-    'rani': List<Message>.from(seedRaniMessages),
-    'satria': List<Message>.from(seedSatriaMessages),
-  };
-
-  List<AppNotification> notifications = List<AppNotification>.from(
-    seedNotifications,
-  );
+  String adminReportQuery = '';
+  bool loading = false;
+  String? loadError;
   bool handoverCompleted = false;
 
   String? toastText;
   Timer? _toastTimer;
 
+  SharedPreferences? _prefs;
+  static const _tokenKey = 'temu_token';
+  static const _recentKey = 'temu_recent_searches';
+
   String get route => stack.last;
+
+  bool get isAdmin => me?.isAdmin ?? session == Role.admin;
 
   void refresh() => notifyListeners();
 
-  void beginFromSplash() {
-    if (session == null && publicRoute == 'splash') {
+  Future<SharedPreferences> get _storage async =>
+      _prefs ??= await SharedPreferences.getInstance();
+
+  // ---------------------------------------------------------------------------
+  // Bootstrap & auth
+  // ---------------------------------------------------------------------------
+
+  Future<void> beginFromSplash() async {
+    if (session != null) return;
+    final prefs = await _storage;
+    recentSearches = prefs.getStringList(_recentKey) ?? [];
+    final token = prefs.getString(_tokenKey);
+    if (token == null || token.isEmpty) {
+      publicRoute = 'login';
+      notifyListeners();
+      return;
+    }
+    api.token = token;
+    try {
+      me = UserProfile.fromJson(
+        await api.get('/auth/me') as Map<String, dynamic>,
+      );
+      session = me!.isAdmin ? Role.admin : Role.user;
+      stack = [me!.isAdmin ? 'admin-dashboard' : 'home'];
+      publicRoute = 'login';
+      notifyListeners();
+      await loadInitial();
+    } catch (_) {
+      api.token = null;
+      await prefs.remove(_tokenKey);
       publicRoute = 'login';
       notifyListeners();
     }
   }
 
-  void expireSession() {
+  Future<void> login(
+    String nimNip,
+    String password,
+    Role role, {
+    bool remember = true,
+  }) async {
+    final data = await api.post(
+      '/auth/login',
+      body: {
+        'nimNip': nimNip,
+        'password': password,
+        'remember': remember,
+        'portal': role == Role.admin ? 'admin' : 'user',
+      },
+    ) as Map<String, dynamic>;
+    api.token = data['token']?.toString();
+    me = UserProfile.fromJson(data['user'] as Map<String, dynamic>);
+    session = me!.isAdmin ? Role.admin : Role.user;
+    stack = [me!.isAdmin ? 'admin-dashboard' : 'home'];
+    final prefs = await _storage;
+    if (remember && api.token != null) {
+      await prefs.setString(_tokenKey, api.token!);
+    } else {
+      await prefs.remove(_tokenKey);
+    }
+    notifyListeners();
+    await loadInitial();
+    showToast('Login berhasil. Selamat datang, ${me!.firstName}!');
+  }
+
+  Future<void> logout() async {
+    try {
+      await api.post('/auth/logout');
+    } catch (_) {}
+    final prefs = await _storage;
+    await prefs.remove(_tokenKey);
+    api.token = null;
     session = null;
+    me = null;
     publicRoute = 'login';
     stack = ['home'];
+    _clearSessionData();
     notifyListeners();
   }
 
-  int get unreadCount => notifications.where((n) => n.unread).length;
+  void expireSession() {
+    api.token = null;
+    session = null;
+    me = null;
+    publicRoute = 'login';
+    stack = ['home'];
+    _clearSessionData();
+    unawaited(
+      _storage.then<void>((prefs) async {
+        await prefs.remove(_tokenKey);
+      }),
+    );
+    notifyListeners();
+  }
+
+  void _clearSessionData() {
+    reports = [];
+    recommendations = [];
+    myReports = [];
+    savedReports = [];
+    inventory = [];
+    conversations = [];
+    messages.clear();
+    notifications = [];
+    claims = [];
+    claimsToReview = [];
+    handovers = [];
+    activeHandover = null;
+    activeConversationId = null;
+    dashboard = const {};
+    analytics = const {};
+    statistics = const {};
+    matchConfig = const {};
+    adminUsers = [];
+    adminUserDetail = const {};
+    activityLogs = [];
+    contentFlags = [];
+    inventoryHistory = [];
+    summary = const {};
+    saved.clear();
+    _reportCache.clear();
+  }
+
+  void _onUnauthorized() {
+    if (session != null) {
+      expireSession();
+      showToast('Sesi berakhir. Silakan masuk kembali.');
+    }
+  }
+
+  Future<void> loadInitial() async {
+    if (me == null) return;
+    loading = true;
+    loadError = null;
+    notifyListeners();
+    try {
+      meta = AppMeta.fromJson(await api.get('/meta') as Map<String, dynamic>);
+      summary =
+          (await api.get('/me/summary') as Map?)?.cast<String, dynamic>() ??
+          const {};
+      final notifs = await api.get('/notifications');
+      notifications = _list(notifs, AppNotification.fromJson);
+      if (isAdmin) {
+        await Future.wait([_loadAdminCore(), _loadConversations()]);
+      } else {
+        await Future.wait([_loadUserCore(), _loadConversations()]);
+      }
+    } on ApiException catch (err) {
+      loadError = err.message;
+      showToast(err.message);
+    } catch (err) {
+      loadError = 'Gagal memuat data: $err';
+      showToast(loadError!);
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _loadUserCore() async {
+    final results = await Future.wait([
+      api.get('/reports', query: {'limit': 50, 'sort': 'recent'}),
+      api.get('/reports/recommendations', query: {'limit': 10}),
+      api.get('/me/reports', query: {'type': 'all'}),
+      api.get('/me/saved'),
+    ]);
+    reports = _reports(results[0]);
+    recommendations = _reports(results[1]);
+    myReports = _reports(results[2]);
+    savedReports = _reports(results[3]);
+    saved
+      ..clear()
+      ..addAll(myReports.where((r) => r.isSaved).map((r) => r.id))
+      ..addAll(savedReports.map((r) => r.id));
+    for (final r in [
+      ...reports,
+      ...recommendations,
+      ...myReports,
+      ...savedReports,
+    ]) {
+      _reportCache[r.id] = r;
+    }
+    handoverCompleted = conversations.any((c) => c.locked);
+  }
+
+  Future<void> _loadAdminCore() async {
+    final results = await Future.wait([
+      api.get('/admin/dashboard'),
+      api.get('/admin/reports', query: {'limit': 100}),
+      api.get('/admin/inventory', query: {'limit': 100}),
+    ]);
+    dashboard = (results[0] as Map?)?.cast<String, dynamic>() ?? const {};
+    reports = _reports(results[1]);
+    inventory = _list(results[2], InventoryItem.fromJson);
+    for (final r in reports) {
+      _reportCache[r.id] = r;
+    }
+  }
+
+  Future<void> _loadConversations() async {
+    try {
+      final data = await api.get('/conversations');
+      conversations = _list(data, Conversation.fromJson);
+      handoverCompleted = conversations.any((c) => c.locked);
+    } catch (_) {
+      conversations = [];
+    }
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
+
+  List<T> _list<T>(dynamic data, T Function(Map<String, dynamic>) parse) {
+    if (data is List) {
+      return data.whereType<Map<String, dynamic>>().map(parse).toList();
+    }
+    if (data is Map && data['items'] is List) {
+      return (data['items'] as List)
+          .whereType<Map<String, dynamic>>()
+          .map(parse)
+          .toList();
+    }
+    return <T>[];
+  }
+
+  List<Report> _reports(dynamic data) {
+    final list = data is Map && data['items'] is List ? data['items'] : data;
+    if (list is! List) return [];
+    return list.whereType<Map<String, dynamic>>().map(Report.fromJson).toList();
+  }
+
+  Report _cache(Report report) {
+    _reportCache[report.id] = report;
+    return report;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Navigasi & toast
+  // ---------------------------------------------------------------------------
 
   void go(String r) {
     const roots = [
@@ -76,140 +340,722 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void login(Role role) {
-    session = role;
-    stack = [role == Role.admin ? 'admin-dashboard' : 'home'];
-    showToast('Login berhasil. Selamat datang!');
-  }
-
-  void logout() {
-    session = null;
-    publicRoute = 'login';
-    stack = ['home'];
+  void showToast(String text) {
+    toastText = text;
+    _toastTimer?.cancel();
+    _toastTimer = Timer(const Duration(milliseconds: 2600), () {
+      toastText = null;
+      notifyListeners();
+    });
     notifyListeners();
   }
 
-  void submitReport(Report r) {
-    reports = [r, ...reports];
-    stack = ['report-success'];
-    notifications = [
-      AppNotification(
-        id: DateTime.now().millisecondsSinceEpoch,
-        type: 'match',
-        title: 'Laporan berhasil dikirim',
-        text: '${r.name} sedang diverifikasi.',
-        unread: true,
-      ),
-      ...notifications,
-    ];
-    notifyListeners();
-  }
+  // ---------------------------------------------------------------------------
+  // Profil
+  // ---------------------------------------------------------------------------
 
-  void createAdminReport(Report report, InventoryItem? item) {
-    reports = [report, ...reports];
-    if (item != null) {
-      inventory = [item, ...inventory];
-    }
-    notifyListeners();
-  }
-
-  void updateReport(Report updated) {
-    reports = reports.map((r) => r.id == updated.id ? updated : r).toList();
-    notifyListeners();
-  }
-
-  void updateReportStatus(String id, String status) {
-    reports = reports
-        .map((r) => r.id == id ? r.copyWith(status: status) : r)
-        .toList();
-    notifyListeners();
-  }
-
-  void updateInventoryStatus(String id, String status) {
-    InventoryItem? target;
-    inventory = inventory.map((item) {
-      if (item.id == id) {
-        target = item.copyWith(status: status);
-        return target!;
-      }
-      return item;
-    }).toList();
-    if (target != null) {
-      final resolved = status == 'Sudah diserahkan' || status == 'Selesai';
-      reports = reports
-          .map(
-            (r) => r.id == target!.reportId
-                ? r.copyWith(status: resolved ? 'Resolved' : status)
-                : r,
-          )
-          .toList();
-    }
-    notifyListeners();
-  }
-
-  bool toggleSave(String id) {
-    final nowSaved = !saved.contains(id);
-    if (nowSaved) {
-      saved.add(id);
-    } else {
-      saved.remove(id);
-    }
-    showToast(nowSaved ? 'Barang disimpan.' : 'Dihapus dari simpanan.');
-    return nowSaved;
-  }
-
-  void addMessage(String conversationId, String text) {
-    final list = messages[conversationId] ?? <Message>[];
-    list.add(
-      Message(
-        id: DateTime.now().millisecondsSinceEpoch,
-        mine: true,
-        text: text,
-        time: 'Sekarang',
-      ),
+  Future<void> patchMe({
+    String? email,
+    String? phone,
+    String? avatarUrl,
+  }) async {
+    final data = await api.patch(
+      '/me',
+      body: {'email': ?email, 'phone': ?phone, 'avatarUrl': ?avatarUrl},
     );
+    me = UserProfile.fromJson(data as Map<String, dynamic>);
+    notifyListeners();
+  }
+
+  Future<void> patchSettings(Map<String, bool> prefs) async {
+    final data = await api.patch(
+      '/me/settings',
+      body: {'notificationPrefs': prefs},
+    );
+    me = UserProfile.fromJson(data as Map<String, dynamic>);
+    notifyListeners();
+  }
+
+  Future<UploadResult> uploadImage(
+    Uint8List bytes,
+    String filename,
+    String purpose,
+  ) async {
+    final data = await api.upload(
+      bytes: bytes,
+      filename: filename,
+      purpose: purpose,
+    );
+    return UploadResult.fromJson(data as Map<String, dynamic>);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pencarian & laporan (user)
+  // ---------------------------------------------------------------------------
+
+  int get unreadCount => notifications.where((n) => n.unread).length;
+
+  Future<List<Report>> searchReports(
+    String q, {
+    String? type,
+    int? categoryId,
+    String? colorCode,
+    int? locationId,
+    String? dateFrom,
+    String? dateTo,
+    String sort = 'relevance',
+    int page = 1,
+    int limit = 50,
+  }) async {
+    final data = await api.get(
+      '/reports/search',
+      query: {
+        'q': q,
+        'type': type,
+        'categoryId': categoryId,
+        'colorCode': colorCode,
+        'locationId': locationId,
+        'dateFrom': dateFrom,
+        'dateTo': dateTo,
+        'sort': sort,
+        'page': page,
+        'limit': limit,
+      },
+    );
+    final list = _reports(data);
+    for (final r in list) {
+      _cache(r);
+    }
+    if (q.trim().length >= 2) {
+      recentSearches = [
+        q.trim(),
+        ...recentSearches.where((x) => x != q.trim()),
+      ].take(8).toList();
+      final prefs = await _storage;
+      await prefs.setStringList(_recentKey, recentSearches);
+    }
+    return list;
+  }
+
+  Future<void> clearRecentSearches() async {
+    recentSearches = [];
+    final prefs = await _storage;
+    await prefs.remove(_recentKey);
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>?> autofillPhoto(int uploadId) async {
+    final data = await api.post(
+      '/ai/autofill',
+      body: {'uploadId': uploadId},
+    ) as Map<String, dynamic>;
+    if (data['available'] != true) return null;
+    return (data['suggestions'] as Map?)?.cast<String, dynamic>();
+  }
+
+  Future<List<Report>?> searchByPhoto(
+    int uploadId, {
+    String type = 'found',
+  }) async {
+    final data = await api.post(
+      '/ai/search-by-photo',
+      body: {'uploadId': uploadId, 'type': type, 'page': 1, 'limit': 50},
+    ) as Map<String, dynamic>;
+    if (data['available'] != true) return null;
+    final results = data['results'];
+    final list = _reports(results);
+    for (final r in list) {
+      _cache(r);
+    }
+    return list;
+  }
+
+  Future<void> loadMyReports({String type = 'all'}) async {
+    final data = await api.get('/me/reports', query: {'type': type});
+    myReports = _reports(data);
+    saved
+      ..removeWhere((id) => !myReports.any((r) => r.id == id && r.isSaved))
+      ..addAll(myReports.where((r) => r.isSaved).map((r) => r.id));
+    notifyListeners();
+  }
+
+  Future<void> loadSaved() async {
+    final data = await api.get('/me/saved');
+    savedReports = _reports(data);
+    saved
+      ..clear()
+      ..addAll(savedReports.map((r) => r.id));
+    notifyListeners();
+  }
+
+  Report? reportById(String kode) {
+    if (_reportCache.containsKey(kode)) return _reportCache[kode];
+    for (final list in [reports, recommendations, myReports, savedReports]) {
+      for (final r in list) {
+        if (r.id == kode) return r;
+      }
+    }
+    return null;
+  }
+
+  Future<Report> loadReport(String kode, {bool force = false}) async {
+    if (!force && _reportCache.containsKey(kode)) {
+      // Detail tetap diambil untuk memastikan flag klaim terbaru.
+    }
+    final data = await api.get('/reports/$kode');
+    final report = _cache(Report.fromJson(data as Map<String, dynamic>));
+    return report;
+  }
+
+  Future<Report> createReport({
+    required ReportType type,
+    required String name,
+    required int categoryId,
+    required String colorCode,
+    String? colorOther,
+    required int locationId,
+    String? locationText,
+    required String occurredDate,
+    String? occurredTime,
+    required String description,
+    String? ciriKhusus,
+    String? nomorSeri,
+    String? additionalInfo,
+    String? condition,
+    int? imageUploadId,
+  }) async {
+    final data = await api.post(
+      '/reports',
+      body: {
+        'type': reportTypeValue(type),
+        'name': name,
+        'categoryId': categoryId,
+        'colorCode': colorCode,
+        'colorOther': colorOther,
+        'locationId': locationId,
+        'locationText': locationText,
+        'occurredDate': occurredDate,
+        'occurredTime': occurredTime,
+        'description': description,
+        'ciriKhusus': ciriKhusus,
+        'nomorSeri': nomorSeri,
+        'additionalInfo': additionalInfo,
+        'condition': condition,
+        'imageUploadId': imageUploadId,
+      },
+    );
+    final report = Report.fromJson(data as Map<String, dynamic>);
+    _cache(report);
+    await _loadUserCore();
+    notifyListeners();
+    return report;
+  }
+
+  Future<Report> updateReport(String kode, Map<String, dynamic> body) async {
+    final data = await api.patch('/reports/$kode', body: body);
+    final report = _cache(Report.fromJson(data as Map<String, dynamic>));
+    await _loadUserCore();
+    notifyListeners();
+    return report;
+  }
+
+  Future<void> cancelReport(String kode) async {
+    await api.post('/reports/$kode/cancel');
+    await _loadUserCore();
+    notifyListeners();
+  }
+
+  Future<void> flagReport(String kode, String reason) async {
+    await api.post('/reports/$kode/flags', body: {'reason': reason});
+    showToast('Laporan diterima dan akan ditinjau petugas.');
+  }
+
+  Future<void> toggleSave(String kode) async {
+    final nowSaved = !saved.contains(kode);
+    if (nowSaved) {
+      saved.add(kode);
+    } else {
+      saved.remove(kode);
+    }
+    _replaceSavedFlag(kode, nowSaved);
+    notifyListeners();
+    try {
+      if (nowSaved) {
+        await api.put('/me/saved/$kode');
+      } else {
+        await api.delete('/me/saved/$kode');
+      }
+    } catch (err) {
+      if (nowSaved) {
+        saved.remove(kode);
+      } else {
+        saved.add(kode);
+      }
+      _replaceSavedFlag(kode, !nowSaved);
+      notifyListeners();
+      if (err is ApiException) showToast(err.message);
+    }
+  }
+
+  void _replaceSavedFlag(String kode, bool value) {
+    reports = reports
+        .map((r) => r.id == kode ? r.copyWith(isSaved: value) : r)
+        .toList();
+    recommendations = recommendations
+        .map((r) => r.id == kode ? r.copyWith(isSaved: value) : r)
+        .toList();
+    myReports = myReports
+        .map((r) => r.id == kode ? r.copyWith(isSaved: value) : r)
+        .toList();
+    savedReports = savedReports
+        .map((r) => r.id == kode ? r.copyWith(isSaved: value) : r)
+        .toList();
+    final cached = _reportCache[kode];
+    if (cached != null) _reportCache[kode] = cached.copyWith(isSaved: value);
+  }
+
+  // ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+
+  Future<Claim> submitClaim(
+    String kode, {
+    required String proofText,
+    required String ciriAnswer,
+    String? lostReportId,
+    List<int> proofUploadIds = const [],
+  }) async {
+    final data = await api.post(
+      '/reports/$kode/claims',
+      body: {
+        'lostReportId': lostReportId,
+        'proofText': proofText,
+        'ciriAnswer': ciriAnswer,
+        'proofUploadIds': proofUploadIds,
+      },
+    );
+    return Claim.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<List<Claim>> loadClaims({String role = 'all', String? status}) async {
+    final data = await api.get(
+      isAdmin ? '/admin/claims' : '/me/claims',
+      query: {if (!isAdmin) 'role': role, 'status': status},
+    );
+    claims = _list(data, Claim.fromJson);
+    notifyListeners();
+    return claims;
+  }
+
+  Future<Claim> loadClaim(String kode) async {
+    final data = await api.get('/claims/$kode');
+    return Claim.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> approveClaim(String kode, {String? note}) async {
+    final data = await api.post('/claims/$kode/approve', body: {'note': note});
+    await _loadConversations();
+    await _loadUserCore();
+    return (data as Map).cast<String, dynamic>();
+  }
+
+  Future<Claim> rejectClaim(String kode, String note) async {
+    final data = await api.post('/claims/$kode/reject', body: {'note': note});
+    return Claim.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<Claim> cancelClaim(String kode) async {
+    final data = await api.post('/claims/$kode/cancel');
+    return Claim.fromJson(data as Map<String, dynamic>);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Chat
+  // ---------------------------------------------------------------------------
+
+  Future<List<Message>> loadMessages(String conversationId) async {
+    final data = await api.get(
+      '/conversations/$conversationId/messages',
+      query: {'limit': 100},
+    );
+    final list = data is Map && data['items'] is List
+        ? (data['items'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(Message.fromJson)
+              .toList()
+        : _list(data, Message.fromJson);
     messages[conversationId] = list;
     notifyListeners();
+    return list;
   }
 
-  void completeHandover() {
+  Future<Message> sendMessage(
+    String conversationId,
+    String text, {
+    int? attachmentUploadId,
+  }) async {
+    final data = await api.post(
+      '/conversations/$conversationId/messages',
+      body: {'text': text, 'attachmentUploadId': attachmentUploadId},
+    );
+    final message = Message.fromJson(data as Map<String, dynamic>);
+    final list = messages[conversationId] ?? <Message>[];
+    if (!list.any((m) => m.id == message.id)) list.add(message);
+    messages[conversationId] = list;
+    notifyListeners();
+    return message;
+  }
+
+  Future<void> markConversationRead(
+    String conversationId,
+    int lastMessageId,
+  ) async {
+    await api.post(
+      '/conversations/$conversationId/read',
+      body: {'lastMessageId': lastMessageId},
+    );
+    conversations = conversations
+        .map((c) => c.id == conversationId ? c.copyWith(unread: 0) : c)
+        .toList();
+    await loadNotifications();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Serah terima & QR
+  // ---------------------------------------------------------------------------
+
+  Future<Handover> createHandover(
+    String conversationId, {
+    required String scheduledDate,
+    required String scheduledTime,
+    required int meetingLocationId,
+    String? note,
+  }) async {
+    final data = await api.post(
+      '/conversations/$conversationId/handovers',
+      body: {
+        'scheduledDate': scheduledDate,
+        'scheduledTime': scheduledTime,
+        'meetingLocationId': meetingLocationId,
+        'note': note,
+      },
+    );
+    return Handover.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<Handover> loadHandover(String kode) async {
+    final data = await api.get('/handovers/$kode');
+    return Handover.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<Handover> acceptHandover(String kode) async {
+    final data = await api.post('/handovers/$kode/accept');
+    return Handover.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<Handover> rejectHandover(
+    String kode, {
+    String? reason,
+    Map<String, dynamic>? proposeNew,
+  }) async {
+    final data = await api.post(
+      '/handovers/$kode/reject',
+      body: {'reason': ?reason, 'proposeNew': ?proposeNew},
+    );
+    return Handover.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> handoverQr(String kode) async {
+    final data = await api.get('/handovers/$kode/qr');
+    return (data as Map).cast<String, dynamic>();
+  }
+
+  Future<Map<String, dynamic>> scanHandover(
+    String qrPayload, {
+    String? handoverId,
+  }) async {
+    final data = await api.post(
+      '/handovers/scan',
+      body: {'qrPayload': qrPayload, 'handoverId': ?handoverId},
+    );
+    final map = (data as Map).cast<String, dynamic>();
     handoverCompleted = true;
-    reports = reports
-        .map((r) => r.id == 'TMU-2481' ? r.copyWith(status: 'Resolved') : r)
-        .toList();
-    messages['dimas'] = [
-      ...messages['dimas']!,
-      const Message(
-        id: 999999,
-        mine: false,
-        text: 'Serah terima telah berhasil diverifikasi. Percakapan ini sekarang dikunci.',
-        time: '13.08',
-      ),
-    ];
-    notifyListeners();
+    await _loadConversations();
+    await _loadUserCore();
+    return map;
   }
 
-  void markAllRead() {
-    notifications = notifications
-        .map((n) => n.copyWith(unread: false))
-        .toList();
-    notifyListeners();
+  Future<Handover> rateHandover(
+    String kode,
+    int rating, {
+    String? comment,
+  }) async {
+    final data = await api.post(
+      '/handovers/$kode/rating',
+      body: {'rating': rating, 'comment': ?comment},
+    );
+    return Handover.fromJson(data as Map<String, dynamic>);
   }
 
-  void markRead(int id) {
+  Future<List<Handover>> loadHandovers() async {
+    final data = await api.get('/me/handovers');
+    handovers = _list(data, Handover.fromJson);
+    notifyListeners();
+    return handovers;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Notifikasi
+  // ---------------------------------------------------------------------------
+
+  Future<void> loadNotifications() async {
+    try {
+      final data = await api.get('/notifications');
+      notifications = _list(data, AppNotification.fromJson);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> markRead(int id) async {
     notifications = notifications
         .map((n) => n.id == id ? n.copyWith(unread: false) : n)
         .toList();
     notifyListeners();
+    try {
+      await api.post('/notifications/$id/read');
+    } catch (_) {}
   }
 
-  void showToast(String text) {
-    toastText = text;
-    _toastTimer?.cancel();
-    _toastTimer = Timer(const Duration(milliseconds: 2400), () {
-      toastText = null;
-      notifyListeners();
-    });
+  Future<void> markAllRead() async {
+    notifications = notifications
+        .map((n) => n.copyWith(unread: false))
+        .toList();
+    notifyListeners();
+    try {
+      await api.post('/notifications/read-all');
+    } catch (_) {}
+  }
+
+  // ---------------------------------------------------------------------------
+  // Admin
+  // ---------------------------------------------------------------------------
+
+  Future<void> loadAdminDashboard({String scope = 'mine'}) async {
+    dashboard = (await api.get(
+      '/admin/dashboard',
+      query: {'scope': scope},
+    ) as Map).cast<String, dynamic>();
+    notifyListeners();
+  }
+
+  Future<void> loadAdminReports({
+    String? q,
+    String? type,
+    String? status,
+    String scope = 'all',
+  }) async {
+    final data = await api.get(
+      '/admin/reports',
+      query: {
+        'limit': 100,
+        'q': q,
+        'type': type,
+        'status': status,
+        'scope': scope,
+      },
+    );
+    reports = _reports(data);
+    adminReportQuery = q ?? '';
+    notifyListeners();
+  }
+
+  Future<Report> adminCreateReport(Map<String, dynamic> body) async {
+    final data =
+        await api.post('/admin/reports', body: body) as Map<String, dynamic>;
+    final report = Report.fromJson(
+      data['report'] is Map<String, dynamic>
+          ? data['report'] as Map<String, dynamic>
+          : data,
+    );
+    await loadAdminReports();
+    await loadInventory();
+    await loadAdminDashboard();
+    notifyListeners();
+    return report;
+  }
+
+  Future<Report> adminUpdateReport(
+    String kode,
+    Map<String, dynamic> body,
+  ) async {
+    final data = await api.patch('/admin/reports/$kode', body: body);
+    final report = Report.fromJson(data as Map<String, dynamic>);
+    await loadAdminReports();
+    notifyListeners();
+    return report;
+  }
+
+  Future<void> verifyReport(String kode) async {
+    await api.post('/admin/reports/$kode/verify');
+    await loadAdminReports();
+    await loadAdminDashboard();
+    notifyListeners();
+  }
+
+  Future<void> rejectReport(String kode, String reason) async {
+    await api.post('/admin/reports/$kode/reject', body: {'reason': reason});
+    await loadAdminReports();
+    await loadAdminDashboard();
+    notifyListeners();
+  }
+
+  Future<void> loadInventory({
+    String? q,
+    String? status,
+    bool? incoming,
+    bool? overdue,
+    String scope = 'all',
+  }) async {
+    final data = await api.get(
+      '/admin/inventory',
+      query: {
+        'q': q,
+        'status': status,
+        'incoming': incoming,
+        'overdue': overdue,
+        'scope': scope,
+        'limit': 100,
+      },
+    );
+    inventory = _list(data, InventoryItem.fromJson);
+    notifyListeners();
+  }
+
+  Future<InventoryItem> loadInventoryItem(String kode) async {
+    final data =
+        await api.get('/admin/inventory/$kode') as Map<String, dynamic>;
+    final report = data['report'] is Map<String, dynamic>
+        ? Report.fromJson(data['report'] as Map<String, dynamic>)
+        : null;
+    if (report != null) _cache(report);
+    return InventoryItem.fromJson(data);
+  }
+
+  Future<InventoryItem> updateInventory(
+    String kode,
+    Map<String, dynamic> body,
+  ) async {
+    final data = await api.patch('/admin/inventory/$kode', body: body);
+    await loadInventory();
+    notifyListeners();
+    return InventoryItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> inventoryRetrieval(
+    String kode,
+    Map<String, dynamic> body,
+  ) async {
+    final data = await api.post('/admin/inventory/$kode/retrieval', body: body);
+    await loadInventory();
+    return (data as Map).cast<String, dynamic>();
+  }
+
+  Future<void> loadAdminUsers({String? q, String? status, String? role}) async {
+    final data = await api.get(
+      '/admin/users',
+      query: {'q': q, 'status': status, 'role': role},
+    );
+    adminUsers = _list(data, (json) => json);
+    notifyListeners();
+  }
+
+  Future<void> loadAdminUser(int id) async {
+    adminUserDetail = (await api.get('/admin/users/$id') as Map)
+        .cast<String, dynamic>();
+    notifyListeners();
+  }
+
+  Future<void> setUserStatus(int id, String status, String reason) async {
+    adminUserDetail = (await api.post(
+      '/admin/users/$id/status',
+      body: {'status': status, 'reason': reason},
+    ) as Map).cast<String, dynamic>();
+    await loadAdminUsers();
+    notifyListeners();
+  }
+
+  Future<void> loadAnalytics({
+    String period = '30d',
+    String? from,
+    String? to,
+    int? locationId,
+  }) async {
+    final data = await api.get(
+      '/admin/analytics',
+      query: {
+        'period': period,
+        'from': from,
+        'to': to,
+        'locationId': locationId,
+      },
+    );
+    analytics = (data as Map).cast<String, dynamic>();
+    notifyListeners();
+  }
+
+  Future<void> loadStatistics() async {
+    if (statistics.isNotEmpty) return;
+    statistics = analytics;
+    notifyListeners();
+  }
+
+  Future<void> loadMatchConfig() async {
+    matchConfig = (await api.get('/admin/match-config') as Map)
+        .cast<String, dynamic>();
+    notifyListeners();
+  }
+
+  Future<void> saveMatchConfig(Map<String, dynamic> body) async {
+    matchConfig = (await api.put('/admin/match-config', body: body) as Map)
+        .cast<String, dynamic>();
+    await loadAdminDashboard();
+    notifyListeners();
+  }
+
+  Future<void> loadActivityLogs({String? action, String adminId = 'me'}) async {
+    final data = await api.get(
+      '/admin/activity-logs',
+      query: {'adminId': adminId, 'action': action, 'limit': 100},
+    );
+    activityLogs = _list(data, (json) => json);
+    notifyListeners();
+  }
+
+  Future<void> loadFlags({String? status}) async {
+    final data = await api.get(
+      '/admin/flags',
+      query: {'status': status, 'limit': 100},
+    );
+    contentFlags = _list(data, (json) => json);
+    notifyListeners();
+  }
+
+  Future<void> updateFlag(int id, String status) async {
+    await api.patch('/admin/flags/$id', body: {'status': status});
+    await loadFlags();
+    notifyListeners();
+  }
+
+  Future<void> loadCategories() async {
+    final data = await api.get('/admin/categories');
+    meta = AppMeta(
+      categories: _list(data, Category.fromJson),
+      colors: meta.colors,
+      locations: meta.locations,
+      meetingPoints: meta.meetingPoints,
+      conditions: meta.conditions,
+      suggestedKeywords: meta.suggestedKeywords,
+      matchMinScore: meta.matchMinScore,
+    );
     notifyListeners();
   }
 

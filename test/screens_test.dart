@@ -1,12 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:isit/app/app_state.dart';
+import 'package:isit/app/api.dart';
 import 'package:isit/app/models.dart';
 import 'package:isit/main.dart';
 
+import 'test_api.dart';
+
 void main() {
   testWidgets('every route renders without layout errors', (tester) async {
-    final state = AppState();
+    final state = AppState(api: ApiClient(client: createTestApiClient()));
     state.session = Role.user;
     state.stack = ['home'];
 

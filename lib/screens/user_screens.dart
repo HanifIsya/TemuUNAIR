@@ -1,11 +1,15 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart' hide Stepper;
 
+import '../app/api.dart';
 import '../app/app_state.dart';
 import '../app/icons.dart';
 import '../app/models.dart';
-import '../app/seed.dart';
+import '../app/menu.dart';
 import '../app/theme.dart';
 import '../app/utils.dart';
 import '../app/widgets.dart';
@@ -89,9 +93,16 @@ class UserHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reports = state.reports;
+    final recommendations = state.recommendations;
+    final featured = recommendations.isNotEmpty
+        ? recommendations.first
+        : (reports.isNotEmpty ? reports.first : null);
+    final latest = reports.where((r) => r.id != featured?.id).toList();
+    final user = state.me;
+    final keywords = state.meta.suggestedKeywords.take(3).toList();
     return _page([
       AppHeader(
-        title: 'Halo, Maysha',
+        title: 'Halo, ${user?.firstName ?? 'Pengguna'}',
         action: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -103,7 +114,7 @@ class UserHome extends StatelessWidget {
             const SizedBox(width: 8),
             Tap(
               onTap: () => state.go('profile'),
-              child: const TAvatar('MP', size: 44),
+              child: TAvatar(user?.initials ?? 'TU', size: 44),
             ),
           ],
         ),
@@ -145,48 +156,46 @@ class UserHome extends StatelessWidget {
           ),
         ),
       ),
-      const SizedBox(height: 9),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            const Text(
-              'Coba:',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
-            ),
-            const SizedBox(width: 6),
-            for (final keyword in [
-              'AirPods putih',
-              'Kartu mahasiswa',
-              'Tumbler',
-            ])
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: Tap(
-                  onTap: () => state.go('search:$keyword'),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEAF2FF),
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                    child: Text(
-                      keyword,
-                      style: const TextStyle(
-                        color: AppColors.blue,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+      if (keywords.isNotEmpty) ...[
+        const SizedBox(height: 9),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              const Text(
+                'Coba:',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(width: 6),
+              for (final keyword in keywords)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Tap(
+                    onTap: () => state.go('search:$keyword'),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEAF2FF),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        keyword,
+                        style: const TextStyle(
+                          color: AppColors.blue,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
-      ),
+      ],
       const SizedBox(height: 15),
       Container(
         constraints: const BoxConstraints(minHeight: 215),
@@ -304,107 +313,115 @@ class UserHome extends StatelessWidget {
         action: 'Lihat semua',
         onAction: () => state.go('search'),
       ),
-      ReportCard(
-        report: reports[0],
-        onOpen: () => state.go('item:${reports[0].id}'),
-      ),
+      if (featured != null)
+        ReportCard(
+          report: featured,
+          onOpen: () => state.go('item:${featured.id}'),
+          api: state.api,
+        )
+      else
+        const EmptyState(
+          icon: 'search',
+          title: 'Belum ada rekomendasi',
+          text:
+              'Buat laporan kehilangan agar sistem dapat mencarikan kecocokan.',
+        ),
       const SectionTitle(title: 'Baru dilaporkan'),
-      SizedBox(
-        height: 212,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: reports.length - 1,
-          separatorBuilder: (_, _) => const SizedBox(width: 10),
-          itemBuilder: (context, index) {
-            final report = reports[index + 1];
-            return SizedBox(
-              width: 160,
-              child: Tap(
-                onTap: () => state.go('item:${report.id}'),
-                child: Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.line),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ItemThumb(
-                        report: report,
-                        width: 142,
-                        height: 110,
-                        radius: 12,
-                      ),
-                      const SizedBox(height: 8),
-                      TBadge(
-                        report.type == ReportType.lost ? 'Hilang' : 'Temuan',
-                        tone: report.type == ReportType.lost ? 'red' : 'blue',
-                      ),
-                      const SizedBox(height: 7),
-                      Text(
-                        report.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
+      if (latest.isEmpty)
+        const EmptyState(
+          icon: 'box',
+          title: 'Belum ada laporan baru',
+          text: 'Laporan yang dibagikan pengguna akan muncul di sini.',
+          action: 'Lapor temuan',
+        )
+      else
+        SizedBox(
+          height: 212,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: latest.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final report = latest[index];
+              return SizedBox(
+                width: 160,
+                child: Tap(
+                  onTap: () => state.go('item:${report.id}'),
+                  child: Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.line),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ItemThumb(
+                          report: report,
+                          width: 142,
+                          height: 110,
+                          radius: 12,
+                          headers: state.api.headersForUrl(report.image ?? ''),
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        report.location,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.muted,
+                        const SizedBox(height: 8),
+                        TBadge(
+                          report.type == ReportType.lost ? 'Hilang' : 'Temuan',
+                          tone: report.type == ReportType.lost ? 'red' : 'blue',
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 7),
+                        Text(
+                          report.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          report.location,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
-      ),
       const SectionTitle(title: 'Jelajahi kategori'),
       Row(
         children: [
-          _category(
-            context,
-            'Elektronik',
-            'sparkle',
-            const Color(0xFFEAF6FF),
-            const Color(0xFF1671BA),
-          ),
-          const SizedBox(width: 7),
-          _category(
-            context,
-            'Dokumen',
-            'file',
-            const Color(0xFFF1EDFF),
-            const Color(0xFF7356B6),
-          ),
-          const SizedBox(width: 7),
-          _category(
-            context,
-            'Aksesori',
-            'bookmark',
-            const Color(0xFFFFF0E7),
-            const Color(0xFFB56B36),
-          ),
-          const SizedBox(width: 7),
-          _category(
-            context,
-            'Lainnya',
-            'box',
-            const Color(0xFFE8F7F2),
-            const Color(0xFF20856E),
-          ),
+          for (final (index, category)
+              in state.meta.categories.take(4).toList().indexed) ...[
+            if (index > 0) const SizedBox(width: 7),
+            _category(
+              context,
+              category.name,
+              const ['sparkle', 'file', 'bookmark', 'box'][index % 4],
+              const [
+                Color(0xFFEAF6FF),
+                Color(0xFFF1EDFF),
+                Color(0xFFFFF0E7),
+                Color(0xFFE8F7F2),
+              ][index % 4],
+              const [
+                Color(0xFF1671BA),
+                Color(0xFF7356B6),
+                Color(0xFFB56B36),
+                Color(0xFF20856E),
+              ][index % 4],
+            ),
+          ],
         ],
       ),
     ]);
@@ -511,45 +528,144 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> {
   late final TextEditingController _controller;
+  Timer? _debounce;
   String _filter = 'Semua';
   String _sort = 'Kecocokan';
-  final List<String> _recent = [
-    'AirPods putih',
-    'Tumbler biru FST',
-    'Kartu mahasiswa',
-  ];
+  int? _categoryId;
+  int? _locationId;
+  DateTime? _dateFrom;
+  DateTime? _dateTo;
+  List<Report> _results = [];
+  bool _loading = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialQuery);
+    _results = widget.state.reports;
+    if (widget.initialQuery.trim().length >= 2) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _run());
+    }
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
   String get _query => _controller.text.trim();
+  String? get _typeValue =>
+      _filter == 'Hilang' ? 'lost' : (_filter == 'Ditemukan' ? 'found' : null);
+  String get _sortValue => _sort == 'Terbaru' ? 'recent' : 'relevance';
+
+  void _onChanged(String _) {
+    setState(() => _error = null);
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 420), _run);
+    if (_query.length < 2) {
+      setState(() => _results = widget.state.reports);
+    }
+  }
+
+  Future<void> _run() async {
+    final q = _query;
+    if (q.length < 2) {
+      if (mounted) setState(() => _results = widget.state.reports);
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final list = await widget.state.searchReports(
+        q,
+        type: _typeValue,
+        categoryId: _categoryId,
+        locationId: _locationId,
+        dateFrom: _dateFrom == null ? null : _ymd(_dateFrom!),
+        dateTo: _dateTo == null ? null : _ymd(_dateTo!),
+        sort: _sortValue,
+      );
+      if (!mounted) return;
+      setState(() {
+        _results = list;
+        _loading = false;
+      });
+    } on ApiException catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = err.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Pencarian gagal. Periksa koneksi lalu coba lagi.';
+      });
+    }
+  }
+
+  String _ymd(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _searchByPhoto() async {
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+    );
+    if (picked == null) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final bytes = await picked.readAsBytes();
+      final upload = await widget.state.uploadImage(
+        bytes,
+        picked.name.isEmpty ? 'referensi.jpg' : picked.name,
+        'report',
+      );
+      final list = await widget.state.searchByPhoto(
+        upload.id,
+        type: _typeValue ?? 'found',
+      );
+      if (!mounted) return;
+      if (list == null) {
+        setState(() => _loading = false);
+        widget.state.showToast(
+          'Layanan AI belum tersedia. Coba pencarian kata kunci.',
+        );
+        return;
+      }
+      setState(() {
+        _results = list;
+        _loading = false;
+        _controller.text = 'foto referensi';
+      });
+    } on ApiException catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = err.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Gagal menganalisis foto. Coba lagi.';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final reports = widget.state.reports.where((r) {
-      final matchFilter =
-          _filter == 'Semua' ||
-          (_filter == 'Hilang'
-              ? r.type == ReportType.lost
-              : r.type == ReportType.found);
-      final q = _query.toLowerCase();
-      final matchQuery =
-          q.isEmpty ||
-          '${r.name} ${r.description} ${r.category} ${r.color} ${r.location}'
-              .toLowerCase()
-              .contains(q);
-      return matchFilter && matchQuery;
-    }).toList();
-
+    final results = _results;
     return _page([
       AppHeader(
         title: 'Cari barang',
@@ -577,7 +693,8 @@ class _SearchPageState extends State<SearchPage> {
             Expanded(
               child: TextField(
                 controller: _controller,
-                onChanged: (_) => setState(() {}),
+                onChanged: _onChanged,
+                onSubmitted: (_) => _run(),
                 decoration: const InputDecoration(
                   isDense: true,
                   border: InputBorder.none,
@@ -589,23 +706,32 @@ class _SearchPageState extends State<SearchPage> {
             ),
             if (_query.isNotEmpty)
               Tap(
-                onTap: () => setState(() => _controller.clear()),
+                onTap: () {
+                  _controller.clear();
+                  setState(() => _results = widget.state.reports);
+                  _run();
+                },
                 child: const TIcon('close', size: 20, color: AppColors.muted),
               ),
+            const SizedBox(width: 8),
+            Tap(
+              onTap: _loading ? null : _searchByPhoto,
+              child: const TIcon('camera', size: 21, color: AppColors.blue),
+            ),
             const SizedBox(width: 10),
             Tap(
-              onTap: () => _showFilters(),
+              onTap: _showFilters,
               child: const TIcon('filter', size: 20, color: AppColors.muted),
             ),
           ],
         ),
       ),
       if (_query.isEmpty) ...[
-        if (_recent.isNotEmpty) ...[
+        if (widget.state.recentSearches.isNotEmpty) ...[
           SectionTitle(
             title: 'Pencarian terbaru',
             action: 'Hapus',
-            onAction: () => setState(_recent.clear),
+            onAction: () => widget.state.clearRecentSearches(),
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -616,7 +742,7 @@ class _SearchPageState extends State<SearchPage> {
             ),
             child: Column(
               children: [
-                for (final item in _recent)
+                for (final item in widget.state.recentSearches)
                   Container(
                     constraints: const BoxConstraints(minHeight: 47),
                     decoration: const BoxDecoration(
@@ -625,7 +751,10 @@ class _SearchPageState extends State<SearchPage> {
                       ),
                     ),
                     child: Tap(
-                      onTap: () => setState(() => _controller.text = item),
+                      onTap: () {
+                        _controller.text = item;
+                        _run();
+                      },
                       child: Row(
                         children: [
                           const TIcon(
@@ -652,38 +781,40 @@ class _SearchPageState extends State<SearchPage> {
             ),
           ),
         ],
-        const SectionTitle(title: 'Saran kata kunci'),
-        Wrap(
-          spacing: 7,
-          runSpacing: 7,
-          children: [
-            for (final chip in [
-              'Elektronik',
-              'Dompet',
-              'Kunci',
-              'Dokumen',
-              'Botol',
-            ])
-              Tap(
-                onTap: () => setState(() => _controller.text = chip),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: const Color(0xFFDBE2EB)),
-                  ),
-                  child: Text(
-                    chip,
-                    style: const TextStyle(fontSize: 12, color: AppColors.ink),
+        if (widget.state.meta.suggestedKeywords.isNotEmpty) ...[
+          const SectionTitle(title: 'Saran kata kunci'),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              for (final chip in widget.state.meta.suggestedKeywords)
+                Tap(
+                  onTap: () {
+                    _controller.text = chip;
+                    _run();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(color: const Color(0xFFDBE2EB)),
+                    ),
+                    child: Text(
+                      chip,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.ink,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ],
       Container(
         margin: const EdgeInsets.only(top: 20, bottom: 12),
@@ -704,7 +835,9 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    '${reports.length} barang ditemukan',
+                    _loading
+                        ? 'Mencari…'
+                        : '${results.length} barang ditemukan',
                     style: const TextStyle(
                       fontSize: 12,
                       color: AppColors.muted,
@@ -714,9 +847,12 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ),
             Tap(
-              onTap: () => setState(
-                () => _sort = _sort == 'Kecocokan' ? 'Terbaru' : 'Kecocokan',
-              ),
+              onTap: () {
+                setState(
+                  () => _sort = _sort == 'Kecocokan' ? 'Terbaru' : 'Kecocokan',
+                );
+                if (_query.length >= 2) _run();
+              },
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -736,23 +872,33 @@ class _SearchPageState extends State<SearchPage> {
           ],
         ),
       ),
-      if (reports.isEmpty)
+      if (_error != null) InlineError(_error!),
+      if (_loading && results.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 40),
+          child: Center(child: CircularProgressIndicator()),
+        )
+      else if (results.isEmpty)
         EmptyState(
           icon: 'search',
           title: 'Belum ada hasil',
           text: 'Coba kata kunci lain atau ubah filter pencarian.',
           action: 'Hapus pencarian',
-          onAction: () => setState(_controller.clear),
+          onAction: () {
+            _controller.clear();
+            setState(() => _results = widget.state.reports);
+          },
         )
       else
         Column(
           children: [
-            for (final report in reports)
+            for (final report in results)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: ReportCard(
                   report: report,
                   onOpen: () => widget.state.go('item:${report.id}'),
+                  api: widget.state.api,
                 ),
               ),
           ],
@@ -769,118 +915,209 @@ class _SearchPageState extends State<SearchPage> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        return Container(
-          padding: const EdgeInsets.all(20),
-          decoration: const BoxDecoration(
-            color: AppColors.bg,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+        return StatefulBuilder(
+          builder: (context, setLocal) {
+            return Container(
+              padding: const EdgeInsets.all(20),
+              decoration: const BoxDecoration(
+                color: AppColors.bg,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Expanded(
-                    child: Text(
-                      'Filter pencarian',
-                      style: TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Filter pencarian',
+                          style: TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                        ),
                       ),
-                    ),
+                      Tap(
+                        onTap: () => Navigator.of(context).pop(),
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          alignment: Alignment.center,
+                          child: const TIcon(
+                            'close',
+                            size: 20,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  Tap(
-                    onTap: () => Navigator.of(context).pop(),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      alignment: Alignment.center,
-                      child: const TIcon(
-                        'close',
-                        size: 20,
-                        color: AppColors.ink,
-                      ),
-                    ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Status',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                   ),
+                  const SizedBox(height: 8),
+                  Segmented(
+                    options: const ['Semua', 'Hilang', 'Ditemukan'],
+                    value: _filter,
+                    onChange: (v) {
+                      setState(() => _filter = v);
+                      setLocal(() {});
+                    },
+                  ),
+                  const SizedBox(height: 13),
+                  const Text(
+                    'Kategori',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 7),
+                  _dropdown<int?>(
+                    value: _categoryId,
+                    options: [
+                      const DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('Semua kategori'),
+                      ),
+                      for (final c in widget.state.meta.categories)
+                        DropdownMenuItem<int?>(
+                          value: c.id,
+                          child: Text(c.name),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      setState(() => _categoryId = v);
+                      setLocal(() {});
+                    },
+                  ),
+                  const SizedBox(height: 13),
+                  const Text(
+                    'Lokasi',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 7),
+                  _dropdown<int?>(
+                    value: _locationId,
+                    options: [
+                      const DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('Semua lokasi UNAIR'),
+                      ),
+                      for (final l in widget.state.meta.locations)
+                        DropdownMenuItem<int?>(
+                          value: l.id,
+                          child: Text(l.name),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      setState(() => _locationId = v);
+                      setLocal(() {});
+                    },
+                  ),
+                  const SizedBox(height: 13),
+                  const Text(
+                    'Rentang tanggal',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 7),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Tap(
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: context,
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime.now().add(
+                                const Duration(days: 365),
+                              ),
+                              initialDate: _dateFrom ?? DateTime.now(),
+                            );
+                            if (picked != null) {
+                              setLocal(() => _dateFrom = picked);
+                            }
+                          },
+                          child: _dateBox(
+                            _dateFrom == null
+                                ? 'Dari tanggal'
+                                : _ymd(_dateFrom!),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Tap(
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: context,
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime.now().add(
+                                const Duration(days: 365),
+                              ),
+                              initialDate: _dateTo ?? DateTime.now(),
+                            );
+                            if (picked != null) {
+                              setLocal(() => _dateTo = picked);
+                            }
+                          },
+                          child: _dateBox(
+                            _dateTo == null ? 'Sampai tanggal' : _ymd(_dateTo!),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  TButton(
+                    label: 'Terapkan filter',
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      _run();
+                    },
+                  ),
+                  if (_categoryId != null ||
+                      _locationId != null ||
+                      _dateFrom != null ||
+                      _dateTo != null) ...[
+                    const SizedBox(height: 8),
+                    TButton(
+                      kind: 'ghost',
+                      label: 'Reset filter',
+                      onTap: () {
+                        setState(() {
+                          _categoryId = null;
+                          _locationId = null;
+                          _dateFrom = null;
+                          _dateTo = null;
+                          _filter = 'Semua';
+                        });
+                        setLocal(() {});
+                        Navigator.of(context).pop();
+                        _run();
+                      },
+                    ),
+                  ],
                 ],
               ),
-              const SizedBox(height: 18),
-              const Text(
-                'Status',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              StatefulBuilder(
-                builder: (context, setLocal) => Segmented(
-                  options: const ['Semua', 'Hilang', 'Ditemukan'],
-                  value: _filter,
-                  onChange: (v) {
-                    setState(() => _filter = v);
-                    setLocal(() {});
-                  },
-                ),
-              ),
-              const SizedBox(height: 13),
-              const Text(
-                'Kategori',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 7),
-              _select(['Semua kategori', 'Elektronik', 'Dokumen', 'Aksesori']),
-              const SizedBox(height: 13),
-              const Text(
-                'Lokasi',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 7),
-              _select([
-                'Semua lokasi UNAIR',
-                'Kampus A',
-                'Kampus B',
-                'Kampus C',
-              ]),
-              const SizedBox(height: 13),
-              const Text(
-                'Rentang tanggal',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 7),
-              Container(
-                height: 50,
-                padding: const EdgeInsets.symmetric(horizontal: 13),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(color: const Color(0xFFDBE2EB)),
-                ),
-                alignment: Alignment.centerLeft,
-                child: const Text(
-                  'Pilih tanggal',
-                  style: TextStyle(fontSize: 14, color: AppColors.muted),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TButton(
-                label: 'Terapkan filter',
-                onTap: () {
-                  Navigator.of(context).pop();
-                  setState(() {});
-                },
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
+    if (mounted) _run();
   }
 
-  Widget _select(List<String> options) {
+  Widget _dropdown<T>({
+    required T value,
+    required List<DropdownMenuItem<T>> options,
+    required ValueChanged<T?> onChanged,
+  }) {
     return Container(
       height: 50,
       padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -890,15 +1127,29 @@ class _SearchPageState extends State<SearchPage> {
         border: Border.all(color: const Color(0xFFDBE2EB)),
       ),
       child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: options.first,
+        child: DropdownButton<T>(
+          value: value,
           isExpanded: true,
-          items: [
-            for (final option in options)
-              DropdownMenuItem(value: option, child: Text(option)),
-          ],
-          onChanged: (_) {},
+          items: options,
+          onChanged: onChanged,
         ),
+      ),
+    );
+  }
+
+  Widget _dateBox(String label) {
+    return Container(
+      height: 50,
+      padding: const EdgeInsets.symmetric(horizontal: 13),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: const Color(0xFFDBE2EB)),
+      ),
+      alignment: Alignment.centerLeft,
+      child: Text(
+        label,
+        style: const TextStyle(fontSize: 13, color: AppColors.muted),
       ),
     );
   }
@@ -916,13 +1167,17 @@ class MyReports extends StatefulWidget {
 class _MyReportsState extends State<MyReports> {
   String _tab = 'Semua';
 
-  List<Report> get _mine => widget.state.reports
-      .where(
-        (r) =>
-            r.owner == 'Maysha Putri' ||
-            ['TMU-2474', 'TMU-2458'].contains(r.id),
-      )
-      .toList();
+  List<Report> get _mine => widget.state.myReports;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.state.myReports.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => widget.state.loadMyReports(),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -958,13 +1213,16 @@ class _MyReportsState extends State<MyReports> {
         ),
         child: Row(
           children: [
-            _summaryStat('${mine.length}', 'Total laporan'),
             _summaryStat(
-              '${mine.where((r) => r.status == 'Matched').length}',
+              '${widget.state.summary['totalReports'] ?? mine.length}',
+              'Total laporan',
+            ),
+            _summaryStat(
+              '${widget.state.summary['matched'] ?? mine.where((r) => r.statusCode == 'potensi_cocok').length}',
               'Sudah cocok',
             ),
             _summaryStat(
-              '${mine.where((r) => r.status == 'Resolved').length}',
+              '${widget.state.summary['completed'] ?? mine.where((r) => r.statusCode == 'selesai').length}',
               'Selesai',
               last: true,
             ),
@@ -1011,7 +1269,12 @@ class _MyReportsState extends State<MyReports> {
                     padding: const EdgeInsets.all(10),
                     child: Row(
                       children: [
-                        ItemThumb(report: report),
+                        ItemThumb(
+                          report: report,
+                          headers: widget.state.api.headersForUrl(
+                            report.image ?? '',
+                          ),
+                        ),
                         const SizedBox(width: 11),
                         Expanded(
                           child: Column(
@@ -1031,9 +1294,9 @@ class _MyReportsState extends State<MyReports> {
                                   ),
                                   TBadge(
                                     report.status,
-                                    tone: report.status == 'Resolved'
+                                    tone: report.statusCode == 'selesai'
                                         ? 'green'
-                                        : report.status == 'Cancelled'
+                                        : report.statusCode == 'dibatalkan'
                                         ? 'red'
                                         : 'yellow',
                                   ),
@@ -1252,8 +1515,12 @@ class _MyReportsState extends State<MyReports> {
       ),
     );
     if (confirmed == true) {
-      widget.state.updateReportStatus(report.id, 'Cancelled');
-      widget.state.showToast('Laporan dibatalkan.');
+      try {
+        await widget.state.cancelReport(report.id);
+        widget.state.showToast('Laporan dibatalkan.');
+      } on ApiException catch (err) {
+        widget.state.showToast(err.message);
+      }
     }
   }
 }
@@ -1371,12 +1638,21 @@ class ReportForm extends StatefulWidget {
 class _ReportFormState extends State<ReportForm> {
   int _step = 1;
   bool _analyzing = false;
-  String _photo = '';
+  bool _submitting = false;
+  Uint8List? _photoBytes;
+  int? _photoUploadId;
+  int? _categoryId;
+  int? _locationId;
+  String? _colorCode;
+  String? _conditionCode;
+  DateTime? _occurredDate;
+  TimeOfDay? _occurredTime;
   final Set<String> _errors = {};
 
   final _name = TextEditingController();
   final _category = TextEditingController();
   final _color = TextEditingController();
+  final _colorOther = TextEditingController();
   final _condition = TextEditingController();
   final _location = TextEditingController();
   final _date = TextEditingController();
@@ -1392,6 +1668,7 @@ class _ReportFormState extends State<ReportForm> {
       _name,
       _category,
       _color,
+      _colorOther,
       _condition,
       _location,
       _date,
@@ -1405,26 +1682,21 @@ class _ReportFormState extends State<ReportForm> {
   }
 
   void _validate() {
-    final needed = _step == 1
-        ? ['name', 'category', 'color']
-        : (_step == 2
-              ? ['location', 'date', 'time', 'description']
-              : <String>[]);
     final errors = <String>{};
-    for (final key in needed) {
-      final value = switch (key) {
-        'name' => _name.text,
-        'category' => _category.text,
-        'color' => _color.text,
-        'location' => _location.text,
-        'date' => _date.text,
-        'time' => _time.text,
-        'description' => _description.text,
-        _ => '',
-      };
-      if (value.trim().isEmpty) errors.add(key);
+    if (_step == 1) {
+      if (_name.text.trim().isEmpty) errors.add('name');
+      if (_categoryId == null) errors.add('category');
+      if (_colorCode == null) errors.add('color');
+      if (_colorCode == 'lainnya' && _colorOther.text.trim().isEmpty) {
+        errors.add('color');
+      }
+      if (_isFound && _photoUploadId == null) errors.add('photo');
+    } else if (_step == 2) {
+      if (_locationId == null) errors.add('location');
+      if (_occurredDate == null) errors.add('date');
+      if (_occurredTime == null) errors.add('time');
+      if (_description.text.trim().length < 10) errors.add('description');
     }
-    if (_isFound && _step == 1 && _photo.isEmpty) errors.add('photo');
     setState(
       () => _errors
         ..clear()
@@ -1433,38 +1705,112 @@ class _ReportFormState extends State<ReportForm> {
     if (errors.isEmpty) setState(() => _step++);
   }
 
-  void _upload() {
-    setState(() => _photo = imgEarbuds);
-    if (_isFound) {
-      setState(() => _analyzing = true);
-      Future<void>.delayed(const Duration(milliseconds: 900), () {
-        if (!mounted) return;
-        setState(() {
-          _name.text = 'AirPods Pro Gen 2';
-          _category.text = 'Elektronik';
-          _color.text = 'Putih';
-          _condition.text = 'Baik';
-          _analyzing = false;
-        });
+  Future<void> _upload() async {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+    );
+    if (picked == null) return;
+    setState(() => _analyzing = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final upload = await widget.state.uploadImage(
+        bytes,
+        picked.name.isEmpty ? 'foto.jpg' : picked.name,
+        'report',
+      );
+      if (!mounted) return;
+      setState(() {
+        _photoBytes = bytes;
+        _photoUploadId = upload.id;
       });
+      final suggestions = await widget.state.autofillPhoto(upload.id);
+      if (!mounted) return;
+      if (suggestions != null) {
+        final categoryId = suggestions['categoryId'];
+        final colorCode = suggestions['colorCode']?.toString();
+        setState(() {
+          if (suggestions['name'] != null && _name.text.trim().isEmpty) {
+            _name.text = suggestions['name'].toString();
+          }
+          if (categoryId is num) {
+            _categoryId = categoryId.toInt();
+            _category.text =
+                suggestions['category']?.toString() ??
+                widget.state.meta.categoryById(_categoryId!)?.name ??
+                '';
+          }
+          if (colorCode != null && colorCode.isNotEmpty) {
+            _colorCode = colorCode;
+            _color.text =
+                suggestions['color']?.toString() ??
+                widget.state.meta.colorByCode(colorCode)?.label ??
+                '';
+            final other = suggestions['colorOther']?.toString();
+            if (other != null) _colorOther.text = other;
+          }
+          final attrs = suggestions['attributes'];
+          if (attrs is List &&
+              attrs.isNotEmpty &&
+              _description.text.trim().isEmpty) {
+            _description.text = attrs.join(', ');
+          }
+        });
+      } else {
+        widget.state.showToast(
+          'Foto terunggah. Layanan AI tidak tersedia; lengkapi detail manual.',
+        );
+      }
+    } on ApiException catch (err) {
+      if (mounted) widget.state.showToast(err.message);
+    } catch (_) {
+      if (mounted) widget.state.showToast('Gagal mengunggah foto.');
+    } finally {
+      if (mounted) setState(() => _analyzing = false);
     }
   }
 
-  void _submit() {
-    final report = Report(
-      id: 'TMU-${math.Random().nextInt(900) + 3000}',
-      type: widget.type,
-      name: _name.text,
-      category: _category.text,
-      color: _color.text,
-      location: _location.text,
-      date: '${_date.text}, ${_time.text}',
-      description: _description.text,
-      status: 'Menunggu verifikasi',
-      image: _photo.isNotEmpty ? _photo : imageForCategory(_category.text),
-      owner: 'Maysha Putri',
-    );
-    widget.state.submitReport(report);
+  Future<void> _submit() async {
+    if (_categoryId == null ||
+        _colorCode == null ||
+        _locationId == null ||
+        _occurredDate == null ||
+        _occurredTime == null) {
+      setState(() => _step = 1);
+      _validate();
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      final date =
+          '${_occurredDate!.year.toString().padLeft(4, '0')}-${_occurredDate!.month.toString().padLeft(2, '0')}-${_occurredDate!.day.toString().padLeft(2, '0')}';
+      final time =
+          '${_occurredTime!.hour.toString().padLeft(2, '0')}:${_occurredTime!.minute.toString().padLeft(2, '0')}';
+      await widget.state.createReport(
+        type: widget.type,
+        name: _name.text.trim(),
+        categoryId: _categoryId!,
+        colorCode: _colorCode!,
+        colorOther: _colorCode == 'lainnya' ? _colorOther.text.trim() : null,
+        locationId: _locationId!,
+        occurredDate: date,
+        occurredTime: time,
+        description: _description.text.trim(),
+        ciriKhusus: _characteristic.text.trim().isEmpty
+            ? null
+            : _characteristic.text.trim(),
+        condition: _isFound ? _conditionCode : null,
+        imageUploadId: _photoUploadId,
+      );
+      if (!mounted) return;
+      widget.state.go('report-success');
+    } on ApiException catch (err) {
+      if (mounted) widget.state.showToast(err.message);
+    } catch (_) {
+      if (mounted) widget.state.showToast('Gagal mengirim laporan.');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
@@ -1487,20 +1833,35 @@ class _ReportFormState extends State<ReportForm> {
           if (_step == 3) _stepThree(),
           const SizedBox(height: 24),
           TButton(
-            onTap: () => _step < 3 ? _validate() : _submit(),
+            onTap: _submitting
+                ? null
+                : () => _step < 3 ? _validate() : _submit(),
+            disabled: _submitting,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (_submitting)
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                else
+                  const TIcon('next', size: 18, color: Colors.white),
+                const SizedBox(width: 9),
                 Text(
-                  _step < 3 ? 'Lanjutkan' : 'Kirim laporan',
+                  _submitting
+                      ? 'Mengirim…'
+                      : (_step < 3 ? 'Lanjutkan' : 'Kirim laporan'),
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(width: 9),
-                const TIcon('next', size: 18, color: Colors.white),
               ],
             ),
           ),
@@ -1544,7 +1905,7 @@ class _ReportFormState extends State<ReportForm> {
                       ),
                       const SizedBox(height: 3),
                       const Text(
-                        'Simulasi YOLO dan CLIP akan menyarankan detail yang tetap dapat kamu ubah.',
+                        'Unggah foto untuk meminta saran detail barang. Ketersediaan saran bergantung pada layanan AI.',
                         style: TextStyle(
                           fontSize: 12,
                           height: 1.5,
@@ -1572,8 +1933,8 @@ class _ReportFormState extends State<ReportForm> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (_photo.isNotEmpty)
-                    Image.asset(_photo, fit: BoxFit.cover)
+                  if (_photoBytes != null)
+                    Image.memory(_photoBytes!, fit: BoxFit.cover)
                   else
                     Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -1644,32 +2005,60 @@ class _ReportFormState extends State<ReportForm> {
         TField(
           label: 'Kategori',
           error: _errors.contains('category'),
-          child: _dropdown(_category, [
-            'Elektronik',
-            'Dokumen',
-            'Aksesori',
-            'Botol minum',
-            'Lainnya',
-          ], 'Pilih kategori'),
+          child: _dropdown(
+            _category,
+            [for (final c in widget.state.meta.categories) c.name],
+            'Pilih kategori',
+            onChanged: (value) {
+              final match = widget.state.meta.categories
+                  .where((c) => c.name == value)
+                  .firstOrNull;
+              setState(() => _categoryId = match?.id);
+            },
+          ),
         ),
         const SizedBox(height: 16),
         TField(
           label: 'Warna dominan',
           error: _errors.contains('color'),
-          child: TextField(
-            controller: _color,
-            decoration: tInputDecoration(hint: 'Contoh: Putih'),
+          child: _dropdown(
+            _color,
+            [for (final c in widget.state.meta.colors) c.label],
+            'Pilih warna',
+            onChanged: (value) {
+              final match = widget.state.meta.colors
+                  .where((c) => c.label == value)
+                  .firstOrNull;
+              setState(() => _colorCode = match?.code);
+            },
           ),
         ),
+        if (_colorCode == 'lainnya') ...[
+          const SizedBox(height: 12),
+          TField(
+            label: 'Sebutkan warna',
+            error: _errors.contains('color'),
+            child: TextField(
+              controller: _colorOther,
+              decoration: tInputDecoration(hint: 'Contoh: hijau tosca'),
+            ),
+          ),
+        ],
         if (_isFound) ...[
           const SizedBox(height: 16),
           TField(
             label: 'Kondisi barang',
-            child: _dropdown(_condition, [
-              'Baik',
-              'Rusak ringan',
-              'Rusak berat',
-            ], 'Pilih kondisi'),
+            child: _dropdown(
+              _condition,
+              [for (final c in widget.state.meta.conditions) c.label],
+              'Pilih kondisi',
+              onChanged: (value) {
+                final match = widget.state.meta.conditions
+                    .where((c) => c.label == value)
+                    .firstOrNull;
+                setState(() => _conditionCode = match?.code);
+              },
+            ),
           ),
         ],
         if (_errors.isNotEmpty) ...[
@@ -1687,12 +2076,17 @@ class _ReportFormState extends State<ReportForm> {
         TField(
           label: _isFound ? 'Lokasi ditemukan' : 'Lokasi kehilangan',
           error: _errors.contains('location'),
-          child: _dropdown(_location, [
-            'Perpustakaan Kampus B',
-            'FST UNAIR',
-            'FISIP UNAIR',
-            'Kampus C',
-          ], 'Pilih lokasi'),
+          child: _dropdown(
+            _location,
+            [for (final l in widget.state.meta.locations) l.name],
+            'Pilih lokasi',
+            onChanged: (value) {
+              final match = widget.state.meta.locations
+                  .where((l) => l.name == value)
+                  .firstOrNull;
+              setState(() => _locationId = match?.id);
+            },
+          ),
         ),
         const SizedBox(height: 16),
         Row(
@@ -1787,9 +2181,9 @@ class _ReportFormState extends State<ReportForm> {
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
-                  child: _photo.isNotEmpty
-                      ? Image.asset(
-                          _photo,
+                  child: _photoBytes != null
+                      ? Image.memory(
+                          _photoBytes!,
                           width: 62,
                           height: 62,
                           fit: BoxFit.cover,
@@ -1848,8 +2242,9 @@ class _ReportFormState extends State<ReportForm> {
   Widget _dropdown(
     TextEditingController controller,
     List<String> options,
-    String hint,
-  ) {
+    String hint, {
+    ValueChanged<String>? onChanged,
+  }) {
     return Container(
       height: 50,
       padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -1870,7 +2265,10 @@ class _ReportFormState extends State<ReportForm> {
             for (final option in options)
               DropdownMenuItem(value: option, child: Text(option)),
           ],
-          onChanged: (value) => setState(() => controller.text = value ?? ''),
+          onChanged: (value) {
+            setState(() => controller.text = value ?? '');
+            if (value != null) onChanged?.call(value);
+          },
         ),
       ),
     );
@@ -1887,7 +2285,10 @@ class _ReportFormState extends State<ReportForm> {
           lastDate: DateTime(now.year + 1),
         );
         if (picked != null) {
-          setState(() => _date.text = formatIndonesianDate(picked));
+          setState(() {
+            _occurredDate = picked;
+            _date.text = formatIndonesianDate(picked);
+          });
         }
       },
       child: Container(
@@ -1918,10 +2319,11 @@ class _ReportFormState extends State<ReportForm> {
           initialTime: TimeOfDay.now(),
         );
         if (picked != null) {
-          setState(
-            () => _time.text =
-                '${picked.hour.toString().padLeft(2, '0')}.${picked.minute.toString().padLeft(2, '0')}',
-          );
+          setState(() {
+            _occurredTime = picked;
+            _time.text =
+                '${picked.hour.toString().padLeft(2, '0')}.${picked.minute.toString().padLeft(2, '0')}';
+          });
         }
       },
       child: Container(
@@ -1945,22 +2347,52 @@ class _ReportFormState extends State<ReportForm> {
   }
 }
 
-class ItemDetail extends StatelessWidget {
+class ItemDetail extends StatefulWidget {
   const ItemDetail({super.key, required this.state, required this.report});
 
   final AppState state;
   final Report report;
 
   @override
+  State<ItemDetail> createState() => _ItemDetailState();
+}
+
+class _ItemDetailState extends State<ItemDetail> {
+  late Report _report = widget.report;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    setState(() => _loading = true);
+    try {
+      final fresh = await widget.state.loadReport(widget.report.id);
+      if (mounted) setState(() => _report = fresh);
+    } on ApiException {
+      // Tetap tampilkan data awal.
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final saved = state.saved.contains(report.id);
+    final report = _report;
+    final saved = widget.state.saved.contains(report.id);
     return _page([
       AppHeader(
         title: 'Detail barang',
         back: true,
-        onBack: state.back,
+        onBack: widget.state.back,
         action: Tap(
-          onTap: () => state.toggleSave(report.id),
+          onTap: () async {
+            await widget.state.toggleSave(report.id);
+            if (mounted) setState(() {});
+          },
           child: Stack(
             clipBehavior: Clip.none,
             children: [
@@ -1997,6 +2429,7 @@ class ItemDetail extends StatelessWidget {
               width: double.infinity,
               height: 255,
               radius: 0,
+              headers: widget.state.api.headersForUrl(report.image ?? ''),
             ),
             if (report.score != null)
               Positioned(
@@ -2007,6 +2440,16 @@ class ItemDetail extends StatelessWidget {
                   tone: 'green',
                   icon: 'sparkle',
                   iconSize: 15,
+                ),
+              ),
+            if (_loading)
+              const Positioned(
+                right: 12,
+                top: 12,
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
                 ),
               ),
           ],
@@ -2033,6 +2476,13 @@ class ItemDetail extends StatelessWidget {
         '${report.id} • ${report.status}',
         style: const TextStyle(fontSize: 13, color: AppColors.muted),
       ),
+      if (report.myClaim != null) ...[
+        const SizedBox(height: 10),
+        TBadge(
+          'Klaim: ${report.myClaim!.statusLabel}',
+          tone: report.myClaim!.status == 'disetujui' ? 'green' : 'yellow',
+        ),
+      ],
       if (report.score != null) ...[
         const SizedBox(height: 14),
         Container(
@@ -2093,6 +2543,15 @@ class ItemDetail extends StatelessWidget {
           Expanded(child: _detailCell('Waktu', report.date)),
         ],
       ),
+      if (report.locationText != null && report.locationText!.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        _detailCell('Detail lokasi', report.locationText!),
+      ],
+      if (report.additionalInfo != null &&
+          report.additionalInfo!.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        _detailCell('Info tambahan', report.additionalInfo!),
+      ],
       const SectionTitle(title: 'Deskripsi'),
       Text(
         report.description,
@@ -2102,127 +2561,142 @@ class ItemDetail extends StatelessWidget {
           color: Color(0xFF536077),
         ),
       ),
+      if ((report.ciriKhusus != null && report.ciriKhusus!.isNotEmpty) ||
+          (report.nomorSeri != null && report.nomorSeri!.isNotEmpty)) ...[
+        const SectionTitle(title: 'Informasi privat'),
+        if (report.ciriKhusus != null && report.ciriKhusus!.isNotEmpty)
+          _detailCell('Ciri khusus', report.ciriKhusus!),
+        if (report.nomorSeri != null && report.nomorSeri!.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _detailCell('Nomor seri', report.nomorSeri!),
+        ],
+      ],
       SectionTitle(
         title: report.type == ReportType.lost ? 'Pelapor' : 'Penemu',
       ),
-      Tap(
-        onTap: () => state.go('chat-room'),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.line),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 43,
-                height: 43,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFEAF2FF),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  initialsOf(report.owner),
-                  style: const TextStyle(
-                    color: AppColors.blue,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                  ),
+      Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 43,
+              height: 43,
+              decoration: const BoxDecoration(
+                color: Color(0xFFEAF2FF),
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                report.reporterInitials ?? initialsOf(report.owner),
+                style: const TextStyle(
+                  color: AppColors.blue,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      report.owner,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                      ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    report.owner,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
                     ),
-                    const SizedBox(height: 3),
-                    const Row(
-                      children: [
-                        TIcon('shield', size: 14, color: AppColors.green),
-                        SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            'Identitas UNAIR terverifikasi',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.green,
-                            ),
+                  ),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      const TIcon('shield', size: 14, color: AppColors.green),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          report.reporterAffiliation ??
+                              'Identitas UNAIR terverifikasi',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.green,
                           ),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              const TIcon('next', size: 20, color: AppColors.muted),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
       const SizedBox(height: 18),
-      Row(
-        children: [
-          Expanded(
-            child: TButton(
-              kind: 'secondary',
-              onTap: () => state.go('report-suspicious'),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TIcon('shield', size: 18, color: AppColors.navy),
-                  SizedBox(width: 6),
-                  Text(
-                    'Laporkan',
-                    style: TextStyle(
-                      color: AppColors.navy,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
+      if (report.type == ReportType.found && report.canClaim)
+        TButton(
+          onTap: _showClaimSheet,
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TIcon('shield', size: 18, color: Colors.white),
+              SizedBox(width: 8),
+              Text(
+                'Ajukan Verifikasi Kepemilikan',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        )
+      else if (report.type == ReportType.found && report.myClaim != null)
+        TButton(
+          label: 'Lihat status klaim',
+          onTap: () => widget.state.go('claims'),
+        )
+      else if (report.type == ReportType.lost && !report.isMine)
+        TButton(
+          label: 'Saya menemukan barang ini',
+          onTap: () => widget.state.go('report-found'),
+        )
+      else if (report.isMine)
+        TButton(
+          kind: 'secondary',
+          label: 'Kelola laporan saya',
+          onTap: () => widget.state.go('my-reports'),
+        ),
+      const SizedBox(height: 8),
+      TButton(
+        kind: 'secondary',
+        onTap: _showFlagDialog,
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TIcon('shield', size: 18, color: AppColors.navy),
+            SizedBox(width: 6),
+            Text(
+              'Laporkan informasi',
+              style: TextStyle(
+                color: AppColors.navy,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 2,
-            child: TButton(
-              onTap: () => state.go('chat-room'),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TIcon('chat', size: 18, color: Colors.white),
-                  SizedBox(width: 6),
-                  Text(
-                    'Hubungi pelapor',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
       const SizedBox(height: 13),
       Tap(
-        onTap: () => state.go('privacy'),
+        onTap: () => widget.state.go('privacy'),
         child: const Center(
           child: Text(
             'Lihat panduan keamanan & privasi',
@@ -2235,6 +2709,193 @@ class ItemDetail extends StatelessWidget {
         ),
       ),
     ]);
+  }
+
+  Future<void> _showClaimSheet() async {
+    final proof = TextEditingController();
+    final ciri = TextEditingController();
+    String? lostId;
+    final lostReports = widget.state.myReports
+        .where((r) => r.type == ReportType.lost)
+        .toList();
+    if (lostReports.isNotEmpty) lostId = lostReports.first.id;
+    var submitting = false;
+    String? error;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setSheet) {
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom,
+              ),
+              child: Container(
+                padding: const EdgeInsets.all(20),
+                decoration: const BoxDecoration(
+                  color: AppColors.bg,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Ajukan verifikasi kepemilikan',
+                      style: TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Jelaskan bukti kepemilikan. Informasi ini hanya dibaca penemu/admin.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (lostReports.isNotEmpty) ...[
+                      TField(
+                        label: 'Laporan kehilangan saya',
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: lostId,
+                            isExpanded: true,
+                            items: [
+                              for (final r in lostReports)
+                                DropdownMenuItem(
+                                  value: r.id,
+                                  child: Text('${r.id} · ${r.name}'),
+                                ),
+                            ],
+                            onChanged: (v) => setSheet(() => lostId = v),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    TField(
+                      label: 'Kronologi / bukti kepemilikan',
+                      child: TextField(
+                        controller: proof,
+                        maxLines: 3,
+                        decoration: tInputDecoration(
+                          hint: 'Minimal 20 karakter...',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TField(
+                      label: 'Ciri khusus barang',
+                      child: TextField(
+                        controller: ciri,
+                        maxLines: 2,
+                        decoration: tInputDecoration(
+                          hint: 'Contoh: ada ukiran M di casing',
+                        ),
+                      ),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 10),
+                      InlineError(error!),
+                    ],
+                    const SizedBox(height: 16),
+                    TButton(
+                      onTap: submitting
+                          ? null
+                          : () async {
+                              if (proof.text.trim().length < 20 ||
+                                  ciri.text.trim().length < 3) {
+                                setSheet(
+                                  () => error = 'Lengkapi kronologi (min. 20 karakter) dan ciri khusus (min. 3 karakter).',
+                                );
+                                return;
+                              }
+                              setSheet(() {
+                                submitting = true;
+                                error = null;
+                              });
+                              try {
+                                await widget.state.submitClaim(
+                                  _report.id,
+                                  proofText: proof.text.trim(),
+                                  ciriAnswer: ciri.text.trim(),
+                                  lostReportId: lostId,
+                                );
+                                if (context.mounted) {
+                                  Navigator.of(context).pop();
+                                }
+                                widget.state.showToast(
+                                  'Klaim terkirim dan menunggu verifikasi.',
+                                );
+                                await _refresh();
+                              } on ApiException catch (err) {
+                                setSheet(() => error = err.message);
+                              } finally {
+                                setSheet(() => submitting = false);
+                              }
+                            },
+                      child: Text(
+                        submitting ? 'Mengirim…' : 'Kirim klaim',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    proof.dispose();
+    ciri.dispose();
+  }
+
+  Future<void> _showFlagDialog() async {
+    final reason = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.bg,
+        title: const Text('Laporkan informasi'),
+        content: TextField(
+          controller: reason,
+          maxLines: 3,
+          decoration: tInputDecoration(
+            hint: 'Jelaskan informasi yang mencurigakan...',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Kirim'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && reason.text.trim().length >= 10) {
+      try {
+        await widget.state.flagReport(_report.id, reason.text.trim());
+      } on ApiException catch (err) {
+        widget.state.showToast(err.message);
+      }
+    }
+    reason.dispose();
   }
 
   Widget _detailCell(String label, String value) {
@@ -2280,6 +2941,47 @@ class NotificationsScreen extends StatefulWidget {
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
   String _filter = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.state.loadNotifications();
+    });
+  }
+
+  String _timeAgo(DateTime? at) {
+    if (at == null) return '';
+    final diff = DateTime.now().difference(at.toLocal());
+    if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
+    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+    return '${diff.inDays} hari lalu';
+  }
+
+  void _open(AppNotification n) {
+    final link = n.link;
+    if (link == null) return;
+    final ref = link.refId;
+    switch (link.route) {
+      case 'item':
+        if (ref != null) widget.state.go('item:$ref');
+        break;
+      case 'chat-room':
+        if (ref != null) widget.state.go('chat-room:$ref');
+        break;
+      case 'appointment':
+      case 'qr-code':
+        widget.state.go('qr-code');
+        break;
+      case 'claim-detail':
+      case 'claim-review':
+        widget.state.go('claims');
+        break;
+      case 'admin-claim':
+        widget.state.go('admin-reports');
+        break;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2362,13 +3064,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             child: Tap(
               onTap: () {
                 widget.state.markRead(n.id);
-                if (n.type == 'chat') {
-                  widget.state.go('chat-room');
-                } else if (n.type == 'appointment') {
-                  widget.state.go('qr-code');
-                } else {
-                  widget.state.go('item:TMU-2481');
-                }
+                _open(n);
               },
               child: Container(
                 padding: const EdgeInsets.all(13),
@@ -2423,9 +3119,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             ),
                           ),
                           const SizedBox(height: 3),
-                          const Text(
-                            '5 menit lalu',
-                            style: TextStyle(
+                          Text(
+                            _timeAgo(n.createdAt),
+                            style: const TextStyle(
                               fontSize: 12,
                               color: Color(0xFF8993A4),
                             ),
@@ -2459,6 +3155,7 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final me = state.me;
     return _page([
       AppHeader(title: 'Profil', onNotify: () => state.go('notifications')),
       Container(
@@ -2470,29 +3167,34 @@ class ProfileScreen extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const TAvatar('MP', size: 62),
+            TAvatar(me?.initials ?? 'TU', size: 62),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Maysha Putri',
-                    style: TextStyle(
+                  Text(
+                    me?.name ?? 'Pengguna',
+                    style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
                     ),
                   ),
                   const SizedBox(height: 3),
-                  const Text(
-                    '042211533001 • Fakultas Sains dan Teknologi',
-                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  Text(
+                    '${me?.nimNip ?? '-'} • ${me?.faculty ?? ''}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted,
+                    ),
                   ),
                   const SizedBox(height: 7),
-                  const TBadge(
-                    'Identitas UNAIR terverifikasi',
-                    tone: 'green',
+                  TBadge(
+                    me?.verified == true
+                        ? 'Identitas UNAIR terverifikasi'
+                        : 'Belum terverifikasi',
+                    tone: me?.verified == true ? 'green' : 'yellow',
                     icon: 'shield',
                     iconSize: 14,
                   ),
@@ -2532,9 +3234,22 @@ class ProfileScreen extends StatelessWidget {
         ),
         child: Row(
           children: [
-            _stat('2', 'Laporan hilang', () => state.go('my-lost')),
-            _stat('3', 'Laporan temuan', () => state.go('my-found')),
-            _stat('1', 'Diselesaikan', () => state.go('handovers'), last: true),
+            _stat(
+              '${state.summary['lostReports'] ?? 0}',
+              'Laporan hilang',
+              () => state.go('my-lost'),
+            ),
+            _stat(
+              '${state.summary['foundReports'] ?? 0}',
+              'Laporan temuan',
+              () => state.go('my-found'),
+            ),
+            _stat(
+              '${state.summary['completed'] ?? 0}',
+              'Diselesaikan',
+              () => state.go('handovers'),
+              last: true,
+            ),
           ],
         ),
       ),
@@ -2544,6 +3259,7 @@ class ProfileScreen extends StatelessWidget {
           ['my-lost', 'search', 'Laporan kehilangan'],
           ['my-found', 'box', 'Laporan temuan'],
           ['saved', 'bookmark', 'Barang tersimpan'],
+          ['chat', 'chat', 'Percakapan'],
           ['transactions', 'file', 'Riwayat transaksi'],
           ['handovers', 'shield', 'Riwayat serah terima'],
         ],
@@ -2712,11 +3428,11 @@ class GenericUserPage extends StatelessWidget {
         menuMap[route] ??
         const MenuInfo('Informasi', 'Informasi Temu UNAIR.', 'file');
     final selected = route == 'saved'
-        ? state.reports.where((r) => state.saved.contains(r.id)).toList()
+        ? state.savedReports
         : route == 'my-lost'
-        ? state.reports.where((r) => r.type == ReportType.lost).toList()
+        ? state.myReports.where((r) => r.type == ReportType.lost).toList()
         : route == 'my-found'
-        ? state.reports.where((r) => r.type == ReportType.found).toList()
+        ? state.myReports.where((r) => r.type == ReportType.found).toList()
         : state.reports.take(2).toList();
 
     return _page([
@@ -2770,6 +3486,7 @@ class GenericUserPage extends StatelessWidget {
               child: ReportCard(
                 report: report,
                 onOpen: () => state.go('item:${report.id}'),
+                api: state.api,
               ),
             ),
     ]);
@@ -2782,100 +3499,34 @@ class GenericUserPage extends StatelessWidget {
         TField(
           label: 'Nama lengkap',
           child: TextField(
-            controller: TextEditingController(text: 'Maysha Putri'),
+            controller: TextEditingController(text: state.me?.name ?? ''),
+            readOnly: true,
           ),
         ),
         const SizedBox(height: 16),
         TField(
           label: 'Email UNAIR',
           child: TextField(
-            controller: TextEditingController(text: 'maysha.putri@unair.ac.id'),
+            controller: TextEditingController(text: state.me?.email ?? ''),
+            readOnly: true,
           ),
         ),
         const SizedBox(height: 16),
         TField(
           label: 'Nomor telepon',
           child: TextField(
-            controller: TextEditingController(text: '0812 3456 7890'),
+            controller: TextEditingController(text: state.me?.phone ?? ''),
+            readOnly: true,
           ),
         ),
         const SizedBox(height: 16),
-        TButton(label: 'Simpan perubahan', onTap: () => state.go('profile')),
+        TButton(label: 'Kembali ke profil', onTap: () => state.go('profile')),
       ],
     );
   }
 
   Widget _settings(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.line),
-          ),
-          child: Column(
-            children: [
-              for (var i = 0; i < 4; i++)
-                Container(
-                  constraints: const BoxConstraints(minHeight: 65),
-                  decoration: BoxDecoration(
-                    border: i == 3
-                        ? null
-                        : const Border(
-                            bottom: BorderSide(color: Color(0xFFEDF0F4)),
-                          ),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              const [
-                                'Notifikasi kecocokan',
-                                'Notifikasi pesan',
-                                'Pengingat serah terima',
-                                'Gunakan autentikasi biometrik',
-                              ][i],
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              i == 3
-                                  ? 'Memerlukan dukungan perangkat'
-                                  : 'Disarankan untuk tetap aktif',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      _Switch(initial: i < 3),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        TButton(
-          kind: 'secondary',
-          label: 'Simulasikan sesi berakhir',
-          onTap: () => state.go('session-expired'),
-        ),
-      ],
-    );
+    return _NotificationSettings(state: state);
   }
 
   Widget _help(BuildContext context) {
@@ -2942,7 +3593,7 @@ class GenericUserPage extends StatelessWidget {
       ],
       [
         'Penggunaan data',
-        'Data laporan digunakan untuk pencocokan, verifikasi kepemilikan, dan keamanan serah terima dalam simulasi aplikasi ini.',
+        'Data laporan digunakan untuk pencocokan, verifikasi kepemilikan, dan keamanan serah terima.',
       ],
       [
         'Keamanan akun',
@@ -2990,7 +3641,7 @@ class GenericUserPage extends StatelessWidget {
             ],
             [
               'Versi prototipe',
-              'Semua integrasi AI, autentikasi, chat, dan QR pada prototipe ini disimulasikan secara lokal.',
+              'Autentikasi, laporan, chat, dan serah terima tersimpan melalui layanan Temu UNAIR. Analisis foto memerlukan layanan AI yang tersedia.',
             ],
           ]),
         ],
@@ -3027,34 +3678,141 @@ class GenericUserPage extends StatelessWidget {
   }
 }
 
-class _Switch extends StatefulWidget {
-  const _Switch({required this.initial});
+class _NotificationSettings extends StatefulWidget {
+  const _NotificationSettings({required this.state});
 
-  final bool initial;
+  final AppState state;
 
   @override
-  State<_Switch> createState() => _SwitchState();
+  State<_NotificationSettings> createState() => _NotificationSettingsState();
 }
 
-class _SwitchState extends State<_Switch> {
-  late bool _value = widget.initial;
+class _NotificationSettingsState extends State<_NotificationSettings> {
+  late Map<String, bool> _preferences = _readPreferences();
+
+  Map<String, bool> _readPreferences() => {
+    'match': widget.state.me?.notificationPrefs['match'] ?? false,
+    'chat': widget.state.me?.notificationPrefs['chat'] ?? false,
+    'handoverReminder':
+        widget.state.me?.notificationPrefs['handoverReminder'] ?? false,
+  };
+
+  Future<void> _setPreference(String key, bool value) async {
+    final previous = Map<String, bool>.from(_preferences);
+    setState(() => _preferences[key] = value);
+    try {
+      await widget.state.patchSettings(_preferences);
+      if (mounted) setState(() => _preferences = _readPreferences());
+    } on ApiException catch (err) {
+      if (mounted) setState(() => _preferences = previous);
+      widget.state.showToast(err.message);
+    } catch (_) {
+      if (mounted) setState(() => _preferences = previous);
+      widget.state.showToast('Pengaturan notifikasi gagal disimpan.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const options = [
+      ('match', 'Notifikasi kecocokan', 'Saat ada laporan yang cocok.'),
+      ('chat', 'Notifikasi pesan', 'Saat menerima pesan baru.'),
+      (
+        'handoverReminder',
+        'Pengingat serah terima',
+        'Sebelum jadwal serah terima.',
+      ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.line),
+          ),
+          child: Column(
+            children: [
+              for (final (index, option) in options.indexed)
+                Container(
+                  constraints: const BoxConstraints(minHeight: 65),
+                  decoration: BoxDecoration(
+                    border: index == options.length - 1
+                        ? null
+                        : const Border(
+                            bottom: BorderSide(color: Color(0xFFEDF0F4)),
+                          ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              option.$2,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              option.$3,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      _PreferenceSwitch(
+                        value: _preferences[option.$1] ?? false,
+                        onChanged: (value) => _setPreference(option.$1, value),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        const Text(
+          'Perubahan disimpan ke pengaturan akunmu.',
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+      ],
+    );
+  }
+}
+
+class _PreferenceSwitch extends StatelessWidget {
+  const _PreferenceSwitch({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
     return Tap(
-      onTap: () => setState(() => _value = !_value),
+      onTap: () => onChanged(!value),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         width: 42,
         height: 23,
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
-          color: _value ? AppColors.blue : const Color(0xFFD3D9E3),
+          color: value ? AppColors.blue : const Color(0xFFD3D9E3),
           borderRadius: BorderRadius.circular(99),
         ),
         child: AnimatedAlign(
           duration: const Duration(milliseconds: 150),
-          alignment: _value ? Alignment.centerRight : Alignment.centerLeft,
+          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
           child: Container(
             width: 19,
             height: 19,

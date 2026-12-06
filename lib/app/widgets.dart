@@ -3,8 +3,9 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import 'icons.dart';
+import 'api.dart';
 import 'models.dart';
-import 'seed.dart';
+import 'menu.dart';
 import 'theme.dart';
 
 class Tap extends StatelessWidget {
@@ -383,14 +384,7 @@ class AdminChip extends StatelessWidget {
           color: AppColors.navy,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: const Text(
-          'AP',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
+        child: const TIcon('user', size: 20, color: Colors.white),
       ),
     );
   }
@@ -512,12 +506,14 @@ class ItemThumb extends StatelessWidget {
     this.width = 92,
     this.height = 92,
     this.radius = 14,
+    this.headers = const {},
   });
 
   final Report report;
   final double width;
   final double height;
   final double radius;
+  final Map<String, String> headers;
 
   @override
   Widget build(BuildContext context) {
@@ -528,14 +524,23 @@ class ItemThumb extends StatelessWidget {
         width: width,
         height: height,
         color: lost ? const Color(0xFFFDECEE) : const Color(0xFFEAF2FF),
-        child: report.image != null
-            ? Image.asset(
-                report.image!,
-                width: width,
-                height: height,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => _fallback(lost),
-              )
+        child: report.image != null && report.image!.isNotEmpty
+            ? (report.image!.startsWith('http')
+                  ? Image.network(
+                      report.image!,
+                      width: width,
+                      height: height,
+                      fit: BoxFit.cover,
+                      headers: headers,
+                      errorBuilder: (_, _, _) => _fallback(lost),
+                    )
+                  : Image.asset(
+                      report.image!,
+                      width: width,
+                      height: height,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => _fallback(lost),
+                    ))
             : _fallback(lost),
       ),
     );
@@ -553,10 +558,16 @@ class ItemThumb extends StatelessWidget {
 }
 
 class ReportCard extends StatelessWidget {
-  const ReportCard({super.key, required this.report, required this.onOpen});
+  const ReportCard({
+    super.key,
+    required this.report,
+    required this.onOpen,
+    this.api,
+  });
 
   final Report report;
   final VoidCallback onOpen;
+  final ApiClient? api;
 
   @override
   Widget build(BuildContext context) {
@@ -571,7 +582,10 @@ class ReportCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            ItemThumb(report: report),
+            ItemThumb(
+              report: report,
+              headers: api?.headersForUrl(report.image ?? '') ?? const {},
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -949,9 +963,7 @@ class BottomNav extends StatelessWidget {
 
   static const userNav = [
     ['home', 'home', 'Beranda'],
-    ['my-reports', 'file', 'Laporan Saya'],
-    ['report', 'plus', 'Buat Laporan'],
-    ['chat', 'chat', 'Chat'],
+    ['my-reports', 'file', 'Laporan'],
     ['profile', 'user', 'Profil'],
   ];
 

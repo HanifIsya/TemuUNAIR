@@ -10,12 +10,37 @@ import 'app/theme.dart';
 import 'app/widgets.dart';
 import 'screens/admin_screens.dart';
 import 'screens/chat_screens.dart';
+import 'screens/claims_screens.dart';
+import 'screens/home_screen.dart';
 import 'screens/public_screens.dart';
 import 'screens/user_screens.dart';
 
 void main() {
   runApp(const TemuApp());
 }
+
+InventoryItem _placeholderItem(String id) => InventoryItem(
+  id: id,
+  reportId: '',
+  name: 'Memuat barang…',
+  image: '',
+  storage: '-',
+  condition: '-',
+  status: '',
+);
+
+Report _placeholderReport(String id) => Report(
+  id: id,
+  type: ReportType.found,
+  name: 'Memuat laporan…',
+  category: '-',
+  color: '-',
+  location: '-',
+  date: '-',
+  description: '',
+  status: '',
+  owner: '-',
+);
 
 class TemuApp extends StatefulWidget {
   const TemuApp({super.key, this.state});
@@ -34,9 +59,11 @@ class _TemuAppState extends State<TemuApp> {
   void initState() {
     super.initState();
     _state = widget.state ?? AppState();
-    _splashTimer = Timer(const Duration(milliseconds: 1800), () {
-      _state.beginFromSplash();
-    });
+    if (widget.state == null) {
+      _splashTimer = Timer(const Duration(milliseconds: 1800), () {
+        _state.beginFromSplash();
+      });
+    }
   }
 
   @override
@@ -201,7 +228,7 @@ class _TemuAppState extends State<TemuApp> {
   }
 
   Widget _userContent(String route) {
-    if (route == 'home') return UserHome(state: _state);
+    if (route == 'home') return FigmaHome(state: _state);
     if (route == 'my-reports') return MyReports(state: _state);
     if (route.startsWith('search')) {
       final query = route.contains(':')
@@ -219,17 +246,18 @@ class _TemuAppState extends State<TemuApp> {
     if (route == 'report-success') return _ReportSuccess(state: _state);
     if (route.startsWith('item:')) {
       final id = route.substring(route.indexOf(':') + 1);
-      final report = _state.reports.firstWhere(
-        (r) => r.id == id,
-        orElse: () => _state.reports.first,
-      );
+      final report = _state.reportById(id) ?? _placeholderReport(id);
       return ItemDetail(state: _state, report: report);
     }
     if (route == 'chat') return ChatList(state: _state);
     if (route.startsWith('chat-room')) {
-      final id = route.contains(':')
+      final requestedId = route.contains(':')
           ? route.substring(route.indexOf(':') + 1)
-          : 'dimas';
+          : _state.activeConversationId;
+      final id =
+          requestedId ??
+          (_state.conversations.isEmpty ? null : _state.conversations.first.id);
+      if (id == null) return ChatList(state: _state);
       return ChatRoom(state: _state, conversationId: id);
     }
     if (route == 'chat-empty') {
@@ -240,8 +268,8 @@ class _TemuAppState extends State<TemuApp> {
           icon: 'chat',
           title: 'Belum ada pesan',
           text: 'Mulai percakapan untuk membahas detail barang.',
-          action: 'Mulai chat',
-          onAction: () => _state.go('chat-room'),
+          action: 'Lihat percakapan',
+          onAction: () => _state.go('chat'),
         ),
       );
     }
@@ -260,6 +288,11 @@ class _TemuAppState extends State<TemuApp> {
       return _LogoutPage(state: _state);
     }
     if (route == 'report-suspicious') return _ReportSuspicious(state: _state);
+    if (route == 'claims') return ClaimsScreen(state: _state);
+    if (route == 'handovers' || route == 'transactions') {
+      return HandoversScreen(state: _state);
+    }
+    if (route == 'edit-profile') return ProfileEditScreen(state: _state);
     return GenericUserPage(state: _state, route: route);
   }
 
@@ -274,18 +307,12 @@ class _TemuAppState extends State<TemuApp> {
     if (route == 'admin-create-report') return AdminCreateReport(state: _state);
     if (route.startsWith('admin-edit-report:')) {
       final id = route.substring(route.indexOf(':') + 1);
-      final report = _state.reports.firstWhere(
-        (r) => r.id == id,
-        orElse: () => _state.reports.first,
-      );
+      final report = _state.reportById(id) ?? _placeholderReport(id);
       return AdminEditReport(state: _state, report: report);
     }
     if (route.startsWith('admin-report:')) {
       final id = route.substring(route.indexOf(':') + 1);
-      final report = _state.reports.firstWhere(
-        (r) => r.id == id,
-        orElse: () => _state.reports.first,
-      );
+      final report = _state.reportById(id) ?? _placeholderReport(id);
       return AdminReportDetail(state: _state, report: report);
     }
     if (route == 'admin-inventory' || route == 'admin-incoming') {
@@ -295,7 +322,7 @@ class _TemuAppState extends State<TemuApp> {
       final id = route.substring(route.indexOf(':') + 1);
       final item = _state.inventory.firstWhere(
         (i) => i.id == id,
-        orElse: () => _state.inventory.first,
+        orElse: () => _placeholderItem(id),
       );
       return AdminItemDetail(state: _state, item: item);
     }
@@ -310,7 +337,10 @@ class _TemuAppState extends State<TemuApp> {
       );
     }
     if (route == 'admin-users') return AdminUsers(state: _state);
-    if (route.startsWith('admin-user:')) return AdminUserDetail(state: _state);
+    if (route.startsWith('admin-user:')) {
+      final id = int.tryParse(route.substring(route.indexOf(':') + 1)) ?? 0;
+      return AdminUserDetail(state: _state, userId: id);
+    }
     if (route == 'admin-analytics') return AdminAnalytics(state: _state);
     if (route == 'admin-statistics') {
       return AdminAnalytics(state: _state, statistics: true);
@@ -406,7 +436,7 @@ class _ReportSuccess extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Data telah disimpan secara lokal dan masuk ke antrean verifikasi. Kamu akan menerima notifikasi saat status berubah.',
+          'Laporan tersimpan dan masuk ke antrean verifikasi. Kamu akan menerima notifikasi saat status berubah.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 14, height: 1.6, color: AppColors.muted),
         ),
@@ -486,7 +516,11 @@ class _QrError extends StatelessWidget {
         TButton(
           kind: 'ghost',
           label: 'Hubungi pihak terkait',
-          onTap: () => state.go('chat-room'),
+          onTap: () => state.go(
+            state.activeConversationId == null
+                ? 'chat'
+                : 'chat-room:${state.activeConversationId}',
+          ),
         ),
       ],
     );
@@ -528,7 +562,7 @@ class _SessionExpired extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Demi keamanan, sesi akun berakhir setelah tidak aktif. Data laporanmu tetap tersimpan pada demo lokal.',
+          'Demi keamanan, sesi akun berakhir setelah tidak aktif. Masuk kembali untuk melanjutkan.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 14, height: 1.6, color: AppColors.muted),
         ),
@@ -572,7 +606,7 @@ class _LogoutPage extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Sesi lokal akan diakhiri. Kamu dapat masuk kembali dengan akun Cybercampus.',
+          'Kamu akan keluar dari akun Temu UNAIR dan dapat masuk kembali kapan saja.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 14, height: 1.6, color: AppColors.muted),
         ),

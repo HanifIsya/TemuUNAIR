@@ -1,7 +1,10 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app/api.dart';
 import '../app/app_state.dart';
 import '../app/icons.dart';
 import '../app/models.dart';
@@ -54,14 +57,39 @@ class AdminDashboard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reports = state.reports;
+    final data = state.dashboard;
+    final totals =
+        (data['totals'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final rate =
+        (data['successRate'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final admin = (data['admin'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final incoming =
+        (data['incomingDeposits'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final trend = (data['monthlyTrend'] as List?) ?? const [];
+    final trendValues = trend
+        .whereType<Map>()
+        .map(
+          (e) =>
+              ((e['lost'] as num?) ?? 0).toInt() +
+              ((e['found'] as num?) ?? 0).toInt(),
+        )
+        .toList();
+    final maxTrend = trendValues.fold<int>(0, (m, v) => v > m ? v : m);
+    final depositReports =
+        (incoming['items'] as List?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(Report.fromJson)
+            .toList() ??
+        const <Report>[];
+    final rateValue = rate['value'];
+    final delta = rate['deltaVsPrev'];
     return _page([
       AdminHeader(title: 'Dashboard', go: state.go),
-      const TBadge('KAMPUS B • SURABAYA', tone: 'blue'),
+      TBadge('${admin['lokasiPenugasan'] ?? 'Semua lokasi'}', tone: 'blue'),
       const SizedBox(height: 10),
-      const Text(
-        'Selamat pagi, Admin Putri',
-        style: TextStyle(
+      Text(
+        'Selamat datang, ${state.me?.firstName ?? 'Admin'}',
+        style: const TextStyle(
           fontSize: 27,
           height: 1.2,
           letterSpacing: -0.8,
@@ -97,18 +125,23 @@ class AdminDashboard extends StatelessWidget {
                       style: TextStyle(fontSize: 12, color: Color(0xFFD8E5F8)),
                     ),
                     const SizedBox(height: 5),
-                    const Text(
-                      '84%',
-                      style: TextStyle(
+                    Text(
+                      '${rateValue ?? '-'}%',
+                      style: const TextStyle(
                         fontSize: 33,
                         color: Colors.white,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     const SizedBox(height: 5),
-                    const Text(
-                      '+6,2% dari bulan lalu',
-                      style: TextStyle(fontSize: 12, color: AppColors.yellow),
+                    Text(
+                      delta == null
+                          ? 'Belum ada pembanding'
+                          : '${(delta as num) >= 0 ? '+' : ''}$delta% dari periode sebelumnya',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.yellow,
+                      ),
                     ),
                   ],
                 ),
@@ -118,10 +151,10 @@ class AdminDashboard extends StatelessWidget {
                 height: 84,
                 child: CustomPaint(
                   painter: _DonutPainter(),
-                  child: const Center(
+                  child: Center(
                     child: Text(
-                      '84%',
-                      style: TextStyle(
+                      '${rateValue ?? '-'}%',
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
@@ -140,7 +173,7 @@ class AdminDashboard extends StatelessWidget {
           Expanded(
             child: _kpi(
               'search',
-              '64',
+              '${totals['lost'] ?? 0}',
               'Barang hilang',
               'admin-lost',
               const Color(0xFFFDECEE),
@@ -151,7 +184,7 @@ class AdminDashboard extends StatelessWidget {
           Expanded(
             child: _kpi(
               'box',
-              '72',
+              '${totals['found'] ?? 0}',
               'Barang ditemukan',
               'admin-found',
               const Color(0xFFE2F6F1),
@@ -166,7 +199,7 @@ class AdminDashboard extends StatelessWidget {
           Expanded(
             child: _kpi(
               'shield',
-              '42',
+              '${totals['activeReports'] ?? 0}',
               'Laporan aktif',
               'admin-reports',
               const Color(0xFFF0EBFF),
@@ -177,7 +210,7 @@ class AdminDashboard extends StatelessWidget {
           Expanded(
             child: _kpi(
               'users',
-              '1.238',
+              '${totals['users'] ?? 0}',
               'Pengguna',
               'admin-users',
               const Color(0xFFFFF4C2),
@@ -207,9 +240,9 @@ class AdminDashboard extends StatelessWidget {
                     style: TextStyle(fontSize: 11, color: AppColors.muted),
                   ),
                   const SizedBox(height: 3),
-                  const Text(
-                    '136 laporan',
-                    style: TextStyle(
+                  Text(
+                    '${totals['reports'] ?? 0} laporan',
+                    style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
@@ -223,24 +256,30 @@ class AdminDashboard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  for (final n in [35, 52, 44, 68, 57, 82, 73])
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2.5),
-                      child: Container(
-                        width: 8,
-                        height: 52 * n / 100,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0xFF8A70CF), Color(0xFF367BD1)],
-                          ),
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(6),
+                  if (trendValues.isEmpty)
+                    const Text(
+                      'Belum ada data tren',
+                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    )
+                  else
+                    for (final n in trendValues)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2.5),
+                        child: Container(
+                          width: 8,
+                          height: 52 * n / (maxTrend == 0 ? 1 : maxTrend),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0xFF8A70CF), Color(0xFF367BD1)],
+                            ),
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(6),
+                            ),
                           ),
                         ),
                       ),
-                    ),
                 ],
               ),
             ),
@@ -271,19 +310,19 @@ class AdminDashboard extends StatelessWidget {
       ),
       _task(
         'shield',
-        '7 klaim menunggu verifikasi',
-        '3 berprioritas tinggi',
-        () => state.go('admin-report:${reports[2].id}'),
+        '${totals['claimsPending'] ?? 0} klaim menunggu verifikasi',
+        '${totals['claimsDisputed'] ?? 0} berprioritas tinggi',
+        () => state.go('admin-reports'),
       ),
       const SizedBox(height: 8),
       _task(
         'box',
-        '8 deposit fisik baru',
+        '${incoming['count'] ?? 0} deposit fisik baru',
         'Perlu lokasi penyimpanan',
         () => state.go('admin-incoming'),
       ),
       const SectionTitle(title: 'Deposit fisik terbaru'),
-      for (final report in reports.take(3))
+      for (final report in depositReports.take(3))
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Tap(
@@ -297,7 +336,12 @@ class AdminDashboard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  ItemThumb(report: report, width: 58, height: 58),
+                  ItemThumb(
+                    report: report,
+                    width: 58,
+                    height: 58,
+                    headers: state.api.headersForUrl(report.image ?? ''),
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -782,7 +826,7 @@ class _AdminReportsState extends State<AdminReports> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 5, left: 8),
                     child: TBadge(
-                      report.source == 'deposit'
+                      report.source == 'admin_titip'
                           ? 'Deposit fisik • Admin'
                           : 'Dibuat admin',
                       tone: 'yellow',
@@ -792,6 +836,7 @@ class _AdminReportsState extends State<AdminReports> {
                 ReportCard(
                   report: report,
                   onOpen: () => widget.state.go('admin-report:${report.id}'),
+                  api: widget.state.api,
                 ),
               ],
             ),
@@ -812,100 +857,151 @@ class AdminCreateReport extends StatefulWidget {
 class _AdminCreateReportState extends State<AdminCreateReport> {
   String _type = 'found';
   String _source = 'deposit';
-  String _category = '';
-  String _location = '';
-  String _date = '';
-  String _time = '';
-  String _condition = 'Baik';
-  String _photo = '';
-  bool _error = false;
+  int? _categoryId;
+  int? _locationId;
+  int? _storageLocationId;
+  String? _colorCode;
+  String? _conditionCode;
+  DateTime? _occurredDate;
+  TimeOfDay? _occurredTime;
+  Uint8List? _photoBytes;
+  int? _photoUploadId;
+  bool _uploading = false;
   bool _saving = false;
+  bool _error = false;
   final _name = TextEditingController();
-  final _color = TextEditingController();
+  final _colorOther = TextEditingController();
   final _description = TextEditingController();
   final _characteristics = TextEditingController();
   final _notes = TextEditingController();
   final _storage = TextEditingController();
+  final _reporterNim = TextEditingController();
+  final _depositorName = TextEditingController();
+  final _depositorPhone = TextEditingController();
+
+  bool get _physical => _source == 'deposit';
 
   @override
   void dispose() {
     for (final c in [
       _name,
-      _color,
+      _colorOther,
       _description,
       _characteristics,
       _notes,
       _storage,
+      _reporterNim,
+      _depositorName,
+      _depositorPhone,
     ]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  bool get _physical => _source == 'deposit';
+  Future<void> _pickPhoto() async {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+    );
+    if (picked == null) return;
+    setState(() => _uploading = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final upload = await widget.state.uploadImage(
+        bytes,
+        picked.name.isEmpty ? 'barang.jpg' : picked.name,
+        'report',
+      );
+      if (!mounted) return;
+      setState(() {
+        _photoBytes = bytes;
+        _photoUploadId = upload.id;
+      });
+    } on ApiException catch (err) {
+      if (mounted) widget.state.showToast(err.message);
+    } catch (_) {
+      if (mounted) widget.state.showToast('Gagal mengunggah foto.');
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
 
-  void _save() {
-    final physical = _physical;
+  Future<void> _save() async {
     final valid =
-        _photo.isNotEmpty &&
-        _name.text.isNotEmpty &&
-        _category.isNotEmpty &&
-        _color.text.isNotEmpty &&
-        _location.isNotEmpty &&
-        _date.isNotEmpty &&
-        _time.isNotEmpty &&
-        _description.text.isNotEmpty &&
-        (!physical || _storage.text.isNotEmpty);
+        _photoUploadId != null &&
+        _name.text.trim().isNotEmpty &&
+        _categoryId != null &&
+        _colorCode != null &&
+        (_colorCode != 'lainnya' || _colorOther.text.trim().isNotEmpty) &&
+        _locationId != null &&
+        _occurredDate != null &&
+        _occurredTime != null &&
+        _description.text.trim().length >= 10 &&
+        (!_physical || _storageLocationId != null) &&
+        (_physical || _reporterNim.text.trim().isNotEmpty) &&
+        (_type == 'lost' || _characteristics.text.trim().isNotEmpty);
     if (!valid) {
       setState(() => _error = true);
       return;
     }
-    setState(() => _saving = true);
-    Future<void>.delayed(const Duration(milliseconds: 700), () {
-      if (!mounted) return;
-      final random = math.Random();
-      final id = 'TMU-${random.nextInt(900) + 3000}';
-      final inventoryId = physical ? 'INV-${random.nextInt(899) + 100}' : null;
-      final report = Report(
-        id: id,
-        type: _type == 'lost' ? ReportType.lost : ReportType.found,
-        name: _name.text,
-        category: _category,
-        color: _color.text,
-        location: _location,
-        date: '$_date, $_time',
-        description:
-            '${_description.text}${_characteristics.text.isNotEmpty ? ' Ciri khusus: ${_characteristics.text}' : ''}',
-        status: physical ? 'Tersimpan di Lost & Found' : 'Menunggu verifikasi',
-        image: _photo,
-        owner: 'Admin Putri',
-        source: physical ? 'deposit' : 'admin',
-        inventoryId: inventoryId,
-        adminNotes: _notes.text,
-      );
-      final item = physical
-          ? InventoryItem(
-              id: inventoryId!,
-              reportId: id,
-              name: _name.text,
-              image: _photo,
-              storage: _storage.text,
-              condition: _condition,
-              status: 'Tersimpan',
-            )
-          : null;
-      widget.state.createAdminReport(report, item);
-      widget.state.back();
-      widget.state.showToast(
-        item != null
-            ? 'Laporan dan inventory fisik berhasil dibuat.'
-            : 'Laporan admin berhasil dibuat.',
-      );
+    setState(() {
+      _error = false;
+      _saving = true;
     });
+    try {
+      final date =
+          '${_occurredDate!.year.toString().padLeft(4, '0')}-${_occurredDate!.month.toString().padLeft(2, '0')}-${_occurredDate!.day.toString().padLeft(2, '0')}';
+      final time =
+          '${_occurredTime!.hour.toString().padLeft(2, '0')}:${_occurredTime!.minute.toString().padLeft(2, '0')}';
+      await widget.state.adminCreateReport({
+        'type': _type,
+        'source': _physical ? 'admin_titip' : 'user',
+        'name': _name.text.trim(),
+        'categoryId': _categoryId,
+        'colorCode': _colorCode,
+        if (_colorCode == 'lainnya') 'colorOther': _colorOther.text.trim(),
+        'locationId': _locationId,
+        'occurredDate': date,
+        'occurredTime': time,
+        'description': _description.text.trim(),
+        if (_characteristics.text.trim().isNotEmpty)
+          'ciriKhusus': _characteristics.text.trim(),
+        if (_notes.text.trim().isNotEmpty) 'adminNotes': _notes.text.trim(),
+        'imageUploadId': _photoUploadId,
+        if (_type == 'found') 'condition': _conditionCode,
+        if (_physical)
+          'storage': {
+            'locationId': _storageLocationId,
+            if (_storage.text.trim().isNotEmpty)
+              'storageCode': _storage.text.trim(),
+          },
+        if (_physical && _depositorName.text.trim().isNotEmpty)
+          'depositor': {
+            'name': _depositorName.text.trim(),
+            'nimNip': null,
+            'phone': _depositorPhone.text.trim().isEmpty
+                ? null
+                : _depositorPhone.text.trim(),
+          },
+        if (!_physical) 'reporterNimNip': _reporterNim.text.trim(),
+      });
+      if (!mounted) return;
+      widget.state.back();
+      widget.state.showToast('Laporan admin berhasil dibuat.');
+    } on ApiException catch (err) {
+      if (mounted) widget.state.showToast(err.message);
+    } catch (_) {
+      if (mounted) widget.state.showToast('Gagal menyimpan laporan.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final meta = widget.state.meta;
+    final storageLocations = meta.locations.where((l) => l.isStorage).toList();
     return _page([
       AdminHeader(title: 'Buat laporan', back: true, onBack: widget.state.back),
       Container(
@@ -921,11 +1017,11 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
           children: [
             const TIcon('file', size: 22, color: AppColors.blue),
             const SizedBox(width: 11),
-            Expanded(
+            const Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'Registrasi laporan oleh admin',
                     style: TextStyle(
                       fontSize: 14,
@@ -933,9 +1029,9 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
                       color: AppColors.ink,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  const Text(
-                    'Laporan menggunakan struktur data yang sama dan akan langsung tampil di daftar.',
+                  SizedBox(height: 3),
+                  Text(
+                    'Laporan memakai struktur data yang sama dan langsung tampil di daftar.',
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.5,
@@ -954,8 +1050,10 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
         child: Segmented(
           options: const ['Barang Hilang', 'Barang Ditemukan'],
           value: _type == 'lost' ? 'Barang Hilang' : 'Barang Ditemukan',
-          onChange: (v) =>
-              setState(() => _type = v == 'Barang Hilang' ? 'lost' : 'found'),
+          onChange: (v) => setState(() {
+            _type = v == 'Barang Hilang' ? 'lost' : 'found';
+            if (_type == 'lost') _source = 'user';
+          }),
         ),
       ),
       const SizedBox(height: 16),
@@ -968,18 +1066,26 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
             'user': 'Dilaporkan Pengguna',
             'deposit': 'Dititipkan Langsung ke Admin',
           },
-          onChanged: (v) => setState(() => _source = v),
+          onChanged: (v) => setState(() {
+            _source = v;
+            if (_physical) _type = 'found';
+          }),
         ),
       ),
+      if (!_physical) ...[
+        const SizedBox(height: 16),
+        TField(
+          label: 'NIM/NIP pelapor',
+          child: TextField(
+            controller: _reporterNim,
+            keyboardType: TextInputType.number,
+            decoration: tInputDecoration(hint: 'Contoh: 042211533001'),
+          ),
+        ),
+      ],
       const SizedBox(height: 16),
       Tap(
-        onTap: () => setState(() {
-          _photo = _category == 'Dokumen'
-              ? 'assets/images/student-id.png'
-              : _category == 'Botol minum'
-              ? 'assets/images/tumbler-blue.png'
-              : 'assets/images/backpack-navy.png';
-        }),
+        onTap: _uploading ? null : _pickPhoto,
         child: DashedBox(
           child: Container(
             height: 180,
@@ -988,24 +1094,29 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
               borderRadius: BorderRadius.circular(17),
             ),
             clipBehavior: Clip.antiAlias,
-            child: _photo.isNotEmpty
-                ? Image.asset(_photo, fit: BoxFit.cover)
-                : const Column(
+            child: _photoBytes != null
+                ? Image.memory(_photoBytes!, fit: BoxFit.cover)
+                : Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      TIcon('camera', size: 32, color: AppColors.blue),
-                      SizedBox(height: 6),
+                      if (_uploading)
+                        const CircularProgressIndicator(strokeWidth: 2)
+                      else
+                        const TIcon('camera', size: 32, color: AppColors.blue),
+                      const SizedBox(height: 6),
                       Text(
-                        'Unggah foto barang',
-                        style: TextStyle(
+                        _photoBytes == null
+                            ? 'Unggah foto barang'
+                            : 'Ganti foto',
+                        style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: AppColors.ink,
                         ),
                       ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Simulasikan kamera atau galeri',
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Ambil dari galeri',
                         style: TextStyle(fontSize: 12, color: AppColors.muted),
                       ),
                     ],
@@ -1027,37 +1138,58 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
           Expanded(
             child: TField(
               label: 'Kategori',
-              child: _dropdown(_category, const [
-                'Elektronik',
-                'Dokumen',
-                'Botol minum',
-                'Tas',
-                'Aksesori',
-              ], onChanged: (v) => setState(() => _category = v)),
+              child: _dropdown(
+                _categoryId?.toString() ?? '',
+                [for (final c in meta.categories) c.id.toString()],
+                labels: {
+                  for (final c in meta.categories) c.id.toString(): c.name,
+                },
+                onChanged: (v) {
+                  setState(() => _categoryId = int.tryParse(v));
+                },
+              ),
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: TField(
               label: 'Warna dominan',
-              child: TextField(
-                controller: _color,
-                decoration: tInputDecoration(hint: 'Contoh: Navy'),
+              child: _dropdown(
+                _colorCode ?? '',
+                [for (final c in meta.colors) c.code],
+                labels: {for (final c in meta.colors) c.code: c.label},
+                onChanged: (v) => setState(() {
+                  _colorCode = v;
+                }),
               ),
             ),
           ),
         ],
       ),
+      if (_colorCode == 'lainnya') ...[
+        const SizedBox(height: 12),
+        TField(
+          label: 'Sebutkan warna',
+          child: TextField(
+            controller: _colorOther,
+            decoration: tInputDecoration(hint: 'Contoh: hijau tosca'),
+          ),
+        ),
+      ],
       const SizedBox(height: 16),
       TField(
         label: 'Lokasi hilang / ditemukan',
-        child: _dropdown(_location, const [
-          'Kampus A',
-          'Perpustakaan Kampus B',
-          'FST UNAIR',
-          'FISIP UNAIR',
-          'Kampus C',
-        ], onChanged: (v) => setState(() => _location = v)),
+        child: _dropdown(
+          _locationId?.toString() ?? '',
+          [for (final l in meta.locations) l.id.toString()],
+          labels: {for (final l in meta.locations) l.id.toString(): l.name},
+          onChanged: (v) {
+            final id = int.tryParse(v);
+            setState(() {
+              _locationId = id;
+            });
+          },
+        ),
       ),
       const SizedBox(height: 16),
       Row(
@@ -1114,6 +1246,23 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
               const SizedBox(height: 14),
               TField(
                 label: 'Lokasi penyimpanan',
+                child: _dropdown(
+                  _storageLocationId?.toString() ?? '',
+                  [for (final l in storageLocations) l.id.toString()],
+                  labels: {
+                    for (final l in storageLocations) l.id.toString(): l.name,
+                  },
+                  onChanged: (v) {
+                    final id = int.tryParse(v);
+                    setState(() {
+                      _storageLocationId = id;
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(height: 14),
+              TField(
+                label: 'Kode / rak',
                 child: TextField(
                   controller: _storage,
                   decoration: tInputDecoration(hint: 'Contoh: Rak B-12'),
@@ -1122,11 +1271,31 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
               const SizedBox(height: 14),
               TField(
                 label: 'Kondisi barang',
-                child: _dropdown(_condition, const [
-                  'Baik',
-                  'Rusak ringan',
-                  'Rusak berat',
-                ], onChanged: (v) => setState(() => _condition = v)),
+                child: _dropdown(
+                  _conditionCode ?? '',
+                  [for (final c in meta.conditions) c.code],
+                  labels: {for (final c in meta.conditions) c.code: c.label},
+                  onChanged: (v) => setState(() => _conditionCode = v),
+                ),
+              ),
+              const SizedBox(height: 14),
+              TField(
+                label: 'Nama penitip (opsional)',
+                child: TextField(
+                  controller: _depositorName,
+                  decoration: tInputDecoration(
+                    hint: 'Contoh: Pak Budi (Satpam)',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              TField(
+                label: 'Telepon penitip (opsional)',
+                child: TextField(
+                  controller: _depositorPhone,
+                  keyboardType: TextInputType.phone,
+                  decoration: tInputDecoration(hint: '08xxxxxxxxxx'),
+                ),
               ),
             ],
           ),
@@ -1138,8 +1307,8 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
       ],
       const SizedBox(height: 24),
       TButton(
-        onTap: _saving ? null : _save,
-        disabled: _saving,
+        onTap: _saving || _uploading ? null : _save,
+        disabled: _saving || _uploading,
         child: _saving
             ? const Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1222,13 +1391,11 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
       onTap: () async {
         final picked = await showDatePicker(
           context: context,
-          initialDate: DateTime.now(),
-          firstDate: DateTime(DateTime.now().year - 1),
+          initialDate: _occurredDate ?? DateTime.now(),
+          firstDate: DateTime(DateTime.now().year - 2),
           lastDate: DateTime(DateTime.now().year + 1),
         );
-        if (picked != null) {
-          setState(() => _date = formatIndonesianDate(picked));
-        }
+        if (picked != null) setState(() => _occurredDate = picked);
       },
       child: Container(
         height: 50,
@@ -1240,10 +1407,14 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
         ),
         alignment: Alignment.centerLeft,
         child: Text(
-          _date.isEmpty ? 'Pilih tanggal' : _date,
+          _occurredDate == null
+              ? 'Pilih tanggal'
+              : formatIndonesianDate(_occurredDate!),
           style: TextStyle(
             fontSize: 14,
-            color: _date.isEmpty ? const Color(0xFF8992A3) : AppColors.ink,
+            color: _occurredDate == null
+                ? const Color(0xFF8992A3)
+                : AppColors.ink,
           ),
         ),
       ),
@@ -1255,14 +1426,9 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
       onTap: () async {
         final picked = await showTimePicker(
           context: context,
-          initialTime: TimeOfDay.now(),
+          initialTime: _occurredTime ?? TimeOfDay.now(),
         );
-        if (picked != null) {
-          setState(
-            () => _time =
-                '${picked.hour.toString().padLeft(2, '0')}.${picked.minute.toString().padLeft(2, '0')}',
-          );
-        }
+        if (picked != null) setState(() => _occurredTime = picked);
       },
       child: Container(
         height: 50,
@@ -1274,15 +1440,56 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
         ),
         alignment: Alignment.centerLeft,
         child: Text(
-          _time.isEmpty ? 'Pilih waktu' : _time,
+          _occurredTime == null
+              ? 'Pilih waktu'
+              : '${_occurredTime!.hour.toString().padLeft(2, '0')}.${_occurredTime!.minute.toString().padLeft(2, '0')}',
           style: TextStyle(
             fontSize: 14,
-            color: _time.isEmpty ? const Color(0xFF8992A3) : AppColors.ink,
+            color: _occurredTime == null
+                ? const Color(0xFF8992A3)
+                : AppColors.ink,
           ),
         ),
       ),
     );
   }
+}
+
+Widget _inventoryImage(
+  String source, {
+  required double width,
+  required double height,
+  Map<String, String> headers = const {},
+}) {
+  final fallback = Container(
+    width: width,
+    height: height,
+    color: const Color(0xFFEAF2FF),
+    alignment: Alignment.center,
+    child: const TIcon('image', size: 24, color: AppColors.blue),
+  );
+  if (source.isEmpty) return fallback;
+  Widget errorBuilder(
+    BuildContext context,
+    Object error,
+    StackTrace? stackTrace,
+  ) => fallback;
+  return source.startsWith('http')
+      ? Image.network(
+          source,
+          width: width,
+          height: height,
+          fit: BoxFit.cover,
+          headers: headers,
+          errorBuilder: errorBuilder,
+        )
+      : Image.asset(
+          source,
+          width: width,
+          height: height,
+          fit: BoxFit.cover,
+          errorBuilder: errorBuilder,
+        );
 }
 
 class AdminReportDetail extends StatelessWidget {
@@ -1311,6 +1518,7 @@ class AdminReportDetail extends StatelessWidget {
           width: double.infinity,
           height: 255,
           radius: 0,
+          headers: state.api.headersForUrl(report.image ?? ''),
         ),
       ),
       const SizedBox(height: 18),
@@ -1324,7 +1532,7 @@ class AdminReportDetail extends StatelessWidget {
           ),
           if (report.source != 'user')
             TBadge(
-              report.source == 'deposit'
+              report.source == 'admin_titip'
                   ? 'DEPOSIT FISIK • ADMIN'
                   : 'DIBUAT ADMIN',
               tone: 'yellow',
@@ -1409,9 +1617,14 @@ class AdminReportDetail extends StatelessWidget {
       ),
       const SizedBox(height: 8),
       TButton(
-        onTap: () {
-          state.updateReportStatus(report.id, 'Terverifikasi');
-          state.back();
+        onTap: () async {
+          try {
+            await state.verifyReport(report.id);
+            state.back();
+            state.showToast('Laporan diverifikasi.');
+          } on ApiException catch (err) {
+            state.showToast(err.message);
+          }
         },
         child: const Row(
           mainAxisSize: MainAxisSize.min,
@@ -1547,9 +1760,13 @@ class AdminReportDetail extends StatelessWidget {
       ),
     );
     if (rejected == true) {
-      state.updateReportStatus(report.id, 'Ditolak');
-      state.back();
-      state.showToast('Laporan ditolak.');
+      try {
+        await state.rejectReport(report.id, reason.text.trim());
+        state.back();
+        state.showToast('Laporan ditolak.');
+      } on ApiException catch (err) {
+        state.showToast(err.message);
+      }
     }
   }
 }
@@ -1566,8 +1783,8 @@ class AdminEditReport extends StatefulWidget {
 
 class _AdminEditReportState extends State<AdminEditReport> {
   late final _name = TextEditingController(text: widget.report.name);
-  late String _status = widget.report.status;
-  late final _location = TextEditingController(text: widget.report.location);
+  late String _statusCode = widget.report.statusCode;
+  late int? _locationId = widget.report.locationId;
   late final _description = TextEditingController(
     text: widget.report.description,
   );
@@ -1575,18 +1792,16 @@ class _AdminEditReportState extends State<AdminEditReport> {
     text: widget.report.adminNotes ?? '',
   );
 
-  static const _statuses = [
-    'Menunggu verifikasi',
-    'Terverifikasi',
-    'Tersimpan di Lost & Found',
-    'Siap diambil',
-    'Resolved',
-    'Ditolak',
-  ];
+  static const _statuses = {
+    'aktif': 'Aktif',
+    'menunggu_klaim': 'Menunggu Klaim',
+    'tersimpan_lnf': 'Tersimpan di Lost & Found',
+    'dibatalkan': 'Dibatalkan',
+  };
 
   @override
   void dispose() {
-    for (final c in [_name, _location, _description, _notes]) {
+    for (final c in [_name, _description, _notes]) {
       c.dispose();
     }
     super.dispose();
@@ -1594,6 +1809,7 @@ class _AdminEditReportState extends State<AdminEditReport> {
 
   @override
   Widget build(BuildContext context) {
+    final meta = widget.state.meta;
     return _page([
       AdminHeader(title: 'Edit laporan', back: true, onBack: widget.state.back),
       TField(
@@ -1613,13 +1829,13 @@ class _AdminEditReportState extends State<AdminEditReport> {
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
-              value: _statuses.contains(_status) ? _status : null,
+              value: _statuses.containsKey(_statusCode) ? _statusCode : null,
               isExpanded: true,
               items: [
-                for (final s in _statuses)
-                  DropdownMenuItem(value: s, child: Text(s)),
+                for (final entry in _statuses.entries)
+                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
               ],
-              onChanged: (v) => setState(() => _status = v ?? _status),
+              onChanged: (v) => setState(() => _statusCode = v ?? _statusCode),
             ),
           ),
         ),
@@ -1627,9 +1843,26 @@ class _AdminEditReportState extends State<AdminEditReport> {
       const SizedBox(height: 16),
       TField(
         label: 'Lokasi',
-        child: TextField(
-          controller: _location,
-          onChanged: (_) => setState(() {}),
+        child: Container(
+          height: 50,
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: const Color(0xFFDBE2EB)),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<int>(
+              value: meta.locationById(_locationId)?.id,
+              isExpanded: true,
+              hint: const Text('Pilih lokasi'),
+              items: [
+                for (final l in meta.locations)
+                  DropdownMenuItem(value: l.id, child: Text(l.name)),
+              ],
+              onChanged: (v) => setState(() => _locationId = v),
+            ),
+          ),
         ),
       ),
       const SizedBox(height: 16),
@@ -1644,19 +1877,23 @@ class _AdminEditReportState extends State<AdminEditReport> {
       ),
       const SizedBox(height: 24),
       TButton(
-        disabled: _name.text.isEmpty || _location.text.isEmpty,
-        onTap: () {
-          widget.state.updateReport(
-            widget.report.copyWith(
-              name: _name.text,
-              status: _status,
-              location: _location.text,
-              description: _description.text,
-              adminNotes: _notes.text,
-            ),
-          );
-          widget.state.back();
-          widget.state.showToast('Perubahan laporan disimpan.');
+        disabled: _name.text.isEmpty || _locationId == null,
+        onTap: () async {
+          try {
+            await widget.state.adminUpdateReport(widget.report.id, {
+              'name': _name.text.trim(),
+              'locationId': _locationId,
+              'description': _description.text.trim(),
+              'adminNotes': _notes.text.trim(),
+              'status': _statusCode,
+              if (_statusCode == 'dibatalkan')
+                'statusReason': 'Koreksi oleh admin',
+            });
+            widget.state.back();
+            widget.state.showToast('Perubahan laporan disimpan.');
+          } on ApiException catch (err) {
+            widget.state.showToast(err.message);
+          }
         },
         child: const Row(
           mainAxisSize: MainAxisSize.min,
@@ -1736,11 +1973,11 @@ class AdminInventory extends StatelessWidget {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(14),
-                    child: Image.asset(
+                    child: _inventoryImage(
                       item.image,
                       width: 62,
                       height: 62,
-                      fit: BoxFit.cover,
+                      headers: state.api.headersForUrl(item.image),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -1853,11 +2090,11 @@ class AdminItemDetail extends StatelessWidget {
         height: 255,
         decoration: BoxDecoration(borderRadius: BorderRadius.circular(20)),
         clipBehavior: Clip.antiAlias,
-        child: Image.asset(
+        child: _inventoryImage(
           item.image,
           width: double.infinity,
           height: 255,
-          fit: BoxFit.cover,
+          headers: state.api.headersForUrl(item.image),
         ),
       ),
       const SizedBox(height: 18),
@@ -1895,29 +2132,53 @@ class AdminItemDetail extends StatelessWidget {
         ],
       ),
       const SizedBox(height: 20),
-      TButton(
-        onTap: () {
-          state.updateInventoryStatus(item.id, 'Siap diambil');
-          state.showToast('Status inventory berhasil diperbarui.');
-        },
-        child: const Text(
-          'Tandai siap diambil',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
+      if (item.statusCode == 'sudah_diambil')
+        TButton(
+          onTap: () async {
+            try {
+              await state.updateInventory(item.id, {'status': 'selesai'});
+              state.showToast('Barang ditandai selesai.');
+            } on ApiException catch (err) {
+              state.showToast(err.message);
+            }
+          },
+          child: const Text(
+            'Tandai selesai',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
           ),
+        )
+      else if (item.statusCode == 'tersimpan')
+        TButton(
+          kind: 'danger',
+          onTap: () async {
+            try {
+              await state.updateInventory(item.id, {
+                'status': 'tidak_aktif',
+                'note': 'Dinonaktifkan oleh admin',
+              });
+              state.showToast('Barang dinonaktifkan.');
+            } on ApiException catch (err) {
+              state.showToast(err.message);
+            }
+          },
+          child: const Text(
+            'Nonaktifkan barang',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        )
+      else
+        const InfoNote(
+          text: 'Status inventory diatur otomatis oleh alur klaim dan serah terima.',
+          icon: 'shield',
         ),
-      ),
-      const SizedBox(height: 8),
-      TButton(
-        kind: 'secondary',
-        label: 'Tandai sudah diserahkan',
-        onTap: () {
-          state.updateInventoryStatus(item.id, 'Sudah diserahkan');
-          state.showToast('Barang ditandai sudah diserahkan.');
-        },
-      ),
     ]);
   }
 
@@ -2120,12 +2381,14 @@ class AdminUsers extends StatefulWidget {
 
 class _AdminUsersState extends State<AdminUsers> {
   final _controller = TextEditingController();
-  final List<String> _users = [
-    'Maysha Putri',
-    'Dimas Arya',
-    'Rani Nabila',
-    'Pengguna AF-047',
-  ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (widget.state.adminUsers.isEmpty) widget.state.loadAdminUsers();
+    });
+  }
 
   @override
   void dispose() {
@@ -2136,7 +2399,11 @@ class _AdminUsersState extends State<AdminUsers> {
   @override
   Widget build(BuildContext context) {
     final q = _controller.text.toLowerCase();
-    final users = _users.where((u) => u.toLowerCase().contains(q)).toList();
+    final users = widget.state.adminUsers.where((u) {
+      final name = u['name']?.toString().toLowerCase() ?? '';
+      final nim = u['nimNip']?.toString().toLowerCase() ?? '';
+      return name.contains(q) || nim.contains(q);
+    }).toList();
     return _page([
       AdminHeader(
         title: 'Manajemen pengguna',
@@ -2175,7 +2442,7 @@ class _AdminUsersState extends State<AdminUsers> {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Tap(
-            onTap: () => widget.state.go('admin-user:$i'),
+            onTap: () => widget.state.go('admin-user:${users[i]['id']}'),
             child: Container(
               padding: const EdgeInsets.all(11),
               decoration: BoxDecoration(
@@ -2185,14 +2452,17 @@ class _AdminUsersState extends State<AdminUsers> {
               ),
               child: Row(
                 children: [
-                  TAvatar(initialsOf(users[i])),
+                  TAvatar(
+                    users[i]['initials']?.toString() ??
+                        initialsOf(users[i]['name']?.toString() ?? ''),
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          users[i],
+                          users[i]['name']?.toString() ?? 'Pengguna',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -2201,9 +2471,7 @@ class _AdminUsersState extends State<AdminUsers> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          users[i] == 'Pengguna AF-047'
-                              ? 'Akun ditangguhkan'
-                              : 'Akun aktif • Terverifikasi',
+                          '${users[i]['nimNip'] ?? ''} • ${users[i]['statusLabel'] ?? ''}',
                           style: const TextStyle(
                             fontSize: 11,
                             color: AppColors.muted,
@@ -2213,8 +2481,8 @@ class _AdminUsersState extends State<AdminUsers> {
                     ),
                   ),
                   TBadge(
-                    users[i] == 'Pengguna AF-047' ? 'Suspended' : 'Aktif',
-                    tone: users[i] == 'Pengguna AF-047' ? 'red' : 'green',
+                    users[i]['statusLabel']?.toString() ?? '',
+                    tone: users[i]['status'] == 'aktif' ? 'green' : 'red',
                   ),
                   const SizedBox(width: 6),
                   const TIcon('next', size: 18, color: AppColors.muted),
@@ -2228,19 +2496,50 @@ class _AdminUsersState extends State<AdminUsers> {
 }
 
 class AdminUserDetail extends StatefulWidget {
-  const AdminUserDetail({super.key, required this.state});
+  const AdminUserDetail({super.key, required this.state, required this.userId});
 
   final AppState state;
+  final int userId;
 
   @override
   State<AdminUserDetail> createState() => _AdminUserDetailState();
 }
 
 class _AdminUserDetailState extends State<AdminUserDetail> {
-  bool _active = true;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.state.loadAdminUser(widget.userId);
+    });
+  }
+
+  Future<void> _toggleStatus(bool active) async {
+    setState(() => _busy = true);
+    try {
+      await widget.state.setUserStatus(
+        widget.userId,
+        active ? 'ditangguhkan' : 'aktif',
+        active ? 'Pelanggaran ketentuan komunitas' : 'Aktivasi oleh admin',
+      );
+      widget.state.showToast(
+        active ? 'Akun ditangguhkan.' : 'Akun diaktifkan kembali.',
+      );
+    } on ApiException catch (err) {
+      widget.state.showToast(err.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final u = widget.state.adminUserDetail;
+    final counts = (u['counts'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final active = u['status'] == 'aktif';
+    final activities = (u['recentActivity'] as List?) ?? const [];
     return _page([
       AdminHeader(
         title: 'Detail pengguna',
@@ -2256,29 +2555,32 @@ class _AdminUserDetailState extends State<AdminUserDetail> {
         ),
         child: Row(
           children: [
-            const TAvatar('MP', size: 62),
+            TAvatar((u['initials'] ?? 'U').toString(), size: 62),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Maysha Putri',
-                    style: TextStyle(
+                  Text(
+                    (u['name'] ?? 'Memuat…').toString(),
+                    style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
                     ),
                   ),
                   const SizedBox(height: 3),
-                  const Text(
-                    '042211533001 • Mahasiswa',
-                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  Text(
+                    '${u['nimNip'] ?? '-'} • ${u['civitasType'] ?? u['role'] ?? ''}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted,
+                    ),
                   ),
                   const SizedBox(height: 7),
                   TBadge(
-                    _active ? 'Akun aktif' : 'Ditangguhkan',
-                    tone: _active ? 'green' : 'red',
+                    (u['statusLabel'] ?? 'Memuat').toString(),
+                    tone: active ? 'green' : 'red',
                   ),
                 ],
               ),
@@ -2295,9 +2597,9 @@ class _AdminUserDetailState extends State<AdminUserDetail> {
         ),
         child: Row(
           children: [
-            _stat('5', 'Laporan'),
-            _stat('8', 'Percakapan'),
-            _stat('4.9', 'Rating', last: true),
+            _stat('${counts['reports'] ?? 0}', 'Laporan'),
+            _stat('${counts['conversations'] ?? 0}', 'Percakapan'),
+            _stat('${u['rating'] ?? '-'}', 'Rating', last: true),
           ],
         ),
       ),
@@ -2309,33 +2611,34 @@ class _AdminUserDetailState extends State<AdminUserDetail> {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.line),
         ),
-        child: const Column(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Melaporkan AirPods Pro Gen 2 • 2 jam lalu',
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.7,
-                color: Color(0xFF536077),
-              ),
-            ),
-            Text(
-              'Menyelesaikan serah terima • 3 hari lalu',
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.7,
-                color: Color(0xFF536077),
-              ),
-            ),
+            if (activities.isEmpty)
+              const Text(
+                'Belum ada aktivitas.',
+                style: TextStyle(fontSize: 14, color: AppColors.muted),
+              )
+            else
+              for (final a in activities.whereType<Map>())
+                Text(
+                  '${a['text'] ?? ''} • ${a['at'] ?? ''}',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    height: 1.7,
+                    color: Color(0xFF536077),
+                  ),
+                ),
           ],
         ),
       ),
       const SizedBox(height: 20),
       TButton(
-        kind: _active ? 'danger' : 'primary',
-        label: _active ? 'Tangguhkan akun' : 'Aktifkan kembali',
-        onTap: () => setState(() => _active = !_active),
+        kind: active ? 'danger' : 'primary',
+        label: _busy
+            ? 'Memproses…'
+            : (active ? 'Tangguhkan akun' : 'Aktifkan kembali'),
+        onTap: _busy ? null : () => _toggleStatus(active),
       ),
     ]);
   }
@@ -2389,7 +2692,56 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
   String _range = '30 hari';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.state.loadAnalytics(period: '30d');
+    });
+  }
+
+  String get _period =>
+      _range == '7 hari' ? '7d' : (_range == '1 tahun' ? '1y' : '30d');
+
+  @override
   Widget build(BuildContext context) {
+    final data = widget.state.analytics;
+    final totals =
+        (data['totals'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final rate =
+        (data['successHandoverRate'] as Map?)?.cast<String, dynamic>() ??
+        const {};
+    final trend = (data['trend'] as List?) ?? const [];
+    final byCategory = (data['byCategory'] as List?) ?? const [];
+    final byLocation = (data['byLocation'] as List?) ?? const [];
+    final rateValue = rate['value'];
+    final delta = rate['deltaVsPrev'];
+    final trendValues = trend
+        .whereType<Map>()
+        .map(
+          (e) =>
+              ((e['lost'] as num?) ?? 0).toInt() +
+              ((e['found'] as num?) ?? 0).toInt(),
+        )
+        .toList();
+    final maxTrend = trendValues.fold<int>(0, (m, v) => v > m ? v : m);
+    final rankRows = [
+      ...byCategory.whereType<Map>().map(
+        (e) => {
+          'name': e['category']?.toString() ?? '',
+          'count': ((e['count'] as num?) ?? 0).toInt(),
+        },
+      ),
+      ...byLocation.whereType<Map>().map(
+        (e) => {
+          'name': e['location']?.toString() ?? '',
+          'count': ((e['count'] as num?) ?? 0).toInt(),
+        },
+      ),
+    ];
+    final maxRank = rankRows.fold<int>(
+      0,
+      (m, r) => (r['count'] as int) > m ? r['count'] as int : m,
+    );
     return _page([
       AdminHeader(
         title: widget.statistics ? 'Laporan statistik' : 'Analitik',
@@ -2407,7 +2759,10 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
             for (final option in ['7 hari', '30 hari', '1 tahun'])
               Expanded(
                 child: Tap(
-                  onTap: () => setState(() => _range = option),
+                  onTap: () {
+                    setState(() => _range = option);
+                    widget.state.loadAnalytics(period: _period);
+                  },
                   child: Container(
                     height: 40,
                     alignment: Alignment.center,
@@ -2447,26 +2802,28 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
           gradient: AppGradients.analytics,
           borderRadius: BorderRadius.circular(18),
         ),
-        child: const Column(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            const Text(
               'Tingkat keberhasilan serah terima',
               style: TextStyle(fontSize: 12, color: Colors.white),
             ),
-            SizedBox(height: 5),
+            const SizedBox(height: 5),
             Text(
-              '84%',
-              style: TextStyle(
+              '${rateValue ?? '-'}%',
+              style: const TextStyle(
                 fontSize: 31,
                 color: Colors.white,
                 fontWeight: FontWeight.w800,
               ),
             ),
-            SizedBox(height: 3),
+            const SizedBox(height: 3),
             Text(
-              '+6,2% dibanding periode sebelumnya',
-              style: TextStyle(fontSize: 12, color: AppColors.yellow),
+              delta == null
+                  ? 'Belum ada pembanding'
+                  : '${(delta as num) >= 0 ? '+' : ''}$delta% dibanding periode sebelumnya',
+              style: const TextStyle(fontSize: 12, color: AppColors.yellow),
             ),
           ],
         ),
@@ -2474,11 +2831,21 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
       const SizedBox(height: 10),
       Row(
         children: [
-          Expanded(child: _mini('2,8 hari', 'Rata-rata kembali', Colors.white)),
+          Expanded(
+            child: _mini(
+              data['avgReturnDays'] == null
+                  ? '-'
+                  : '${data['avgReturnDays']} hari',
+              'Rata-rata kembali',
+              Colors.white,
+            ),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: _mini(
-              '91%',
+              data['matchingEffectiveness'] == null
+                  ? '-'
+                  : '${data['matchingEffectiveness']}%',
               'Efektivitas matching',
               const Color(0xFFE9F7F3),
             ),
@@ -2489,11 +2856,19 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
       Row(
         children: [
           Expanded(
-            child: _mini('64', 'Laporan hilang', const Color(0xFFFDEFF0)),
+            child: _mini(
+              '${totals['lost'] ?? 0}',
+              'Laporan hilang',
+              const Color(0xFFFDEFF0),
+            ),
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: _mini('72', 'Laporan temuan', const Color(0xFFEAF4FF)),
+            child: _mini(
+              '${totals['found'] ?? 0}',
+              'Laporan temuan',
+              const Color(0xFFEAF4FF),
+            ),
           ),
         ],
       ),
@@ -2519,34 +2894,53 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    for (var i = 0; i < 6; i++)
-                      Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Container(
-                            width: 18,
-                            height: 120 * [42, 65, 55, 82, 61, 90][i] / 100,
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [Color(0xFF4C86E4), Color(0xFF1759C7)],
-                              ),
-                              borderRadius: BorderRadius.vertical(
-                                top: Radius.circular(8),
+                    if (trend.isEmpty)
+                      const Center(
+                        child: Text(
+                          'Belum ada data analitik',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      )
+                    else
+                      for (var i = 0; i < trend.length; i++)
+                        Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Container(
+                              width: 18,
+                              height:
+                                  120 *
+                                  (((trend[i] as Map)['lost'] as num? ?? 0) +
+                                      ((trend[i] as Map)['found'] as num? ??
+                                          0)) /
+                                  (maxTrend == 0 ? 1 : maxTrend),
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0xFF4C86E4),
+                                    Color(0xFF1759C7),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.vertical(
+                                  top: Radius.circular(8),
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 7),
-                          Text(
-                            ['Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt'][i],
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.muted,
+                            const SizedBox(height: 7),
+                            Text(
+                              (trend[i] as Map)['label']?.toString() ?? '',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.muted,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
                   ],
                 ),
               ),
@@ -2566,12 +2960,7 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SectionTitle(title: 'Kategori & lokasi teratas'),
-            for (final row in const [
-              ['Elektronik', 82],
-              ['Dokumen', 67],
-              ['Kampus B', 58],
-              ['FST UNAIR', 44],
-            ])
+            for (final row in rankRows)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 child: Row(
@@ -2579,7 +2968,7 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
                     SizedBox(
                       width: 90,
                       child: Text(
-                        '${row[0]}',
+                        '${row['name']}',
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
@@ -2591,7 +2980,9 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
                           color: const Color(0xFFE7EBF1),
                           alignment: Alignment.centerLeft,
                           child: FractionallySizedBox(
-                            widthFactor: (row[1] as int) / 100,
+                            widthFactor:
+                                (row['count'] as int) /
+                                (maxRank == 0 ? 1 : maxRank),
                             child: Container(color: AppColors.blue),
                           ),
                         ),
@@ -2600,7 +2991,7 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
                     SizedBox(
                       width: 30,
                       child: Text(
-                        '${row[1]}',
+                        '${row['count']}',
                         textAlign: TextAlign.right,
                         style: const TextStyle(
                           fontSize: 12,
@@ -2615,12 +3006,9 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
         ),
       ),
       const SizedBox(height: 16),
-      TButton(
-        kind: 'secondary',
-        label: 'Ekspor laporan PDF',
-        onTap: () => widget.state.showToast(
-          'Laporan PDF berhasil disiapkan (simulasi).',
-        ),
+      const InfoNote(
+        text: 'Ekspor laporan belum tersedia pada layanan saat ini.',
+        icon: 'file',
       ),
     ]);
   }
@@ -2665,10 +3053,22 @@ class MatchingConfig extends StatefulWidget {
 }
 
 class _MatchingConfigState extends State<MatchingConfig> {
-  double _value = 75;
+  double? _value;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.state.loadMatchConfig();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final config = widget.state.matchConfig;
+    final minScore = (config['minScore'] as num?)?.toDouble() ?? 75;
+    final value = _value ?? minScore;
     return _page([
       AdminHeader(
         title: 'Konfigurasi matching',
@@ -2687,7 +3087,7 @@ class _MatchingConfigState extends State<MatchingConfig> {
             const TIcon('sparkle', size: 34, color: AppColors.blue),
             const SizedBox(height: 8),
             Text(
-              '${_value.round()}%',
+              '${value.round()}%',
               style: const TextStyle(
                 fontSize: 44,
                 fontWeight: FontWeight.w800,
@@ -2699,7 +3099,7 @@ class _MatchingConfigState extends State<MatchingConfig> {
               style: TextStyle(fontSize: 13, color: AppColors.muted),
             ),
             Slider(
-              value: _value,
+              value: value,
               min: 50,
               max: 95,
               divisions: 45,
@@ -2729,9 +3129,39 @@ class _MatchingConfigState extends State<MatchingConfig> {
       ),
       const SizedBox(height: 16),
       TButton(
-        label: 'Simpan konfigurasi',
-        onTap: () =>
-            widget.state.showToast('Ambang matching berhasil diperbarui'),
+        label: _saving ? 'Menyimpan…' : 'Simpan konfigurasi',
+        onTap: _saving
+            ? null
+            : () async {
+                setState(() => _saving = true);
+                try {
+                  final weights =
+                      config['weights'] ??
+                      const {
+                        'semantic': 0.3,
+                        'attribute': 0.25,
+                        'visual': 0.2,
+                        'location': 0.15,
+                        'time': 0.1,
+                      };
+                  await widget.state.saveMatchConfig({
+                    'minScore': value.round(),
+                    'highScore':
+                        ((config['highScore'] as num?)?.toInt() ?? 85) >
+                            value.round()
+                        ? (config['highScore'] as num).toInt()
+                        : value.round() + 1,
+                    'weights': weights,
+                    'dateWindowDays':
+                        (config['dateWindowDays'] as num?)?.toInt() ?? 60,
+                  });
+                  widget.state.showToast('Konfigurasi matching diperbarui.');
+                } on ApiException catch (err) {
+                  widget.state.showToast(err.message);
+                } finally {
+                  if (mounted) setState(() => _saving = false);
+                }
+              },
       ),
     ]);
   }
@@ -2746,6 +3176,7 @@ class AdminMore extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (route == 'admin-profile') {
+      final me = state.me;
       return _page([
         AdminHeader(title: 'Profil admin', go: state.go),
         Container(
@@ -2757,28 +3188,33 @@ class AdminMore extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const TAvatar('AP', size: 62),
+              TAvatar(me?.initials ?? 'AP', size: 62),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Admin Putri',
-                      style: TextStyle(
+                    Text(
+                      me?.name ?? 'Admin',
+                      style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
                       ),
                     ),
                     const SizedBox(height: 3),
-                    const Text(
-                      'NIP 198806122019032001',
-                      style: TextStyle(fontSize: 12, color: AppColors.muted),
+                    Text(
+                      'NIP ${me?.nimNip ?? '-'}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                      ),
                     ),
                     const SizedBox(height: 7),
-                    const TBadge(
-                      'Petugas Kampus B • Perpustakaan',
+                    TBadge(
+                      me?.lokasiPenugasan?.path ??
+                          me?.position ??
+                          'Petugas Lost & Found',
                       tone: 'blue',
                     ),
                   ],
@@ -2818,12 +3254,7 @@ class AdminMore extends StatelessWidget {
       ]);
     }
     if (route == 'admin-logs') {
-      const logs = [
-        'Memverifikasi laporan #TMU-2481',
-        'Memperbarui lokasi inventaris',
-        'Mengaktifkan akun pengguna',
-        'Mengubah ambang matching menjadi 75%',
-      ];
+      final logs = state.activityLogs;
       return _page([
         AdminHeader(
           title: 'Log aktivitas',
@@ -2831,6 +3262,14 @@ class AdminMore extends StatelessWidget {
           onBack: state.back,
           go: state.go,
         ),
+        if (logs.isEmpty) ...[
+          const EmptyState(
+            icon: 'file',
+            title: 'Belum ada log dimuat',
+            text: 'Muat log aktivitas admin dari server.',
+          ),
+          TButton(label: 'Muat log', onTap: () => state.loadActivityLogs()),
+        ],
         for (var i = 0; i < logs.length; i++)
           IntrinsicHeight(
             child: Row(
@@ -2868,7 +3307,9 @@ class AdminMore extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          logs[i],
+                          logs[i]['description']?.toString() ??
+                              logs[i]['action']?.toString() ??
+                              'Aktivitas admin',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -2877,7 +3318,7 @@ class AdminMore extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${i + 1} jam lalu • Admin Putri',
+                          '${logs[i]['at']?.toString() ?? ''} • ${logs[i]['admin']?.toString() ?? 'Admin'}',
                           style: const TextStyle(
                             fontSize: 12,
                             color: AppColors.muted,
