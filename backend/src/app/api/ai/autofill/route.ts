@@ -13,7 +13,7 @@ const UNAVAILABLE = { available: false, suggestions: null };
 /**
  * POST /api/ai/autofill — saran nama/kategori/warna dari foto barang (README §5.4.C).
  * Hasil hanya saran yang bisa dikoreksi pengguna; tidak wajib untuk membuat laporan.
- * AI_SERVICE_URL kosong / layanan gagal / timeout 5 detik → { available:false } (tidak pernah berpura-pura).
+ * AI_SERVICE_URL kosong / layanan gagal / timeout 15 detik → { available:false } (tidak pernah berpura-pura).
  */
 export const POST = route(async (req) => {
   const user = await requireUser(req);

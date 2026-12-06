@@ -2,6 +2,10 @@
 *.class
 *.log
 *.pyc
+__pycache__/
+.pytest_cache/
+.venv/
+/vps nat.txt
 *.swp
 .DS_Store
 .atom/

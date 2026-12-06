@@ -388,7 +388,7 @@ Visibilitas ditentukan server: `report`/`avatar` → `public`; `claim_proof`/`ch
 ```
 - Kategori dari AI dipetakan ke kategori aktif (nama/slug, tanpa beda huruf besar); tidak dikenal → `categoryId: null`.
 - Warna dipetakan ke kode tetap lewat sinonim (mis. "Black" → `hitam`); tidak dikenal → `colorCode: "lainnya"` + `colorOther`.
-- `AI_SERVICE_URL` kosong, layanan error, respons tidak sesuai kontrak, atau timeout 5 detik → 200
+- `AI_SERVICE_URL` kosong, layanan error, respons tidak sesuai kontrak, atau timeout 15 detik → 200
   `{ "data": { "available": false, "suggestions": null } }`. Tidak pernah berpura-pura; tidak wajib untuk membuat laporan.
 - 404 bila berkas tidak ada/tidak boleh diakses; 422 bila berkas private (auto-fill hanya untuk foto `purpose=report`).
 
@@ -938,10 +938,13 @@ Bentuk flag: `{ "id": 5, "status": "baru", "statusLabel": "Baru", "reason": "…
 
 ---
 
-## 10. Layanan AI eksternal (kontrak untuk tim AI)
+## 10. Layanan AI (FastAPI)
 
-Backend memanggil layanan AI (mis. FastAPI dengan YOLO + CLIP) **hanya bila `AI_SERVICE_URL` diisi**.
-Semua panggilan: `POST`, JSON, timeout **5 detik**, header `Authorization: Bearer <AI_SERVICE_TOKEN>` bila token diisi.
+Implementasi FastAPI tersedia di [`../ai-service`](../ai-service) dan menggunakan YOLO + CLIP. Backend memanggilnya
+**hanya bila `AI_SERVICE_URL` diisi**. Semua panggilan: `POST`, JSON, header `Authorization: Bearer <AI_SERVICE_TOKEN>`
+bila token diisi (layanan FastAPI mewajibkan token minimal 32 karakter). Timeout `/autofill`
+**15 detik**; `/embed` tetap **5 detik** agar proses pembuatan/perubahan laporan tidak tertahan lama. Deploy layanan
+dengan token wajib dan set nilai yang sama di backend.
 Respons non-2xx, timeout, atau JSON yang tidak sesuai skema di bawah dianggap gagal → backend memakai fallback
 (autofill `available:false`; matching leksikal, `visual: null`). Layanan AI **tidak** pernah menerima ciri khusus
 atau nomor seri.
@@ -978,13 +981,13 @@ Request (minimal salah satu terisi):
 ```
 Response 200:
 ```json
-{ "textEmbedding": [0.012, -0.034, "…"], "imageEmbedding": [0.101, 0.007, "…"], "model": "clip-vit-b32" }
+{ "textEmbedding": [0.012, -0.034, "…"], "imageEmbedding": [0.101, 0.007, "…"], "model": "text:paraphrase-multilingual-MiniLM-L12-v2;image:clip-vit-base-patch32" }
 ```
 | Field | Tipe | Catatan |
 |---|---|---|
-| `textEmbedding` | number[] (8–4096) \| null | Embedding teks (mis. CLIP text encoder / sentence embedding multibahasa) |
-| `imageEmbedding` | number[] (8–4096) \| null | Embedding gambar (CLIP image encoder) |
-| `model` | string ≤ 100 | Disimpan di `reports.embedding_model` |
+| `textEmbedding` | number[] (8–4096) \| null | Embedding teks multibahasa (default 384 dimensi) |
+| `imageEmbedding` | number[] (8–4096) \| null | Embedding gambar CLIP (default 512 dimensi) |
+| `model` | string ≤ 100 | ID model teks dan gambar yang digunakan; disimpan di `reports.embedding_model` |
 
 Backend menyimpan embedding di `reports.text_embedding` / `image_embedding` (dipanggil saat laporan dibuat/diubah)
 dan memakai cosine similarity untuk komponen `semantic` (bila kedua laporan punya `textEmbedding`) dan `visual`.

@@ -2,12 +2,14 @@ import { z } from "zod";
 import { env } from "./env";
 
 /**
- * AiService — klien layanan AI eksternal (FastAPI tim AI; kontrak di docs/api-contract.md
- * "Layanan AI eksternal"). Semua panggilan memakai timeout 5 detik dan TIDAK PERNAH melempar:
+ * AiService — klien layanan AI terpisah (FastAPI; kontrak di docs/api-contract.md §10).
+ * Autofill diberi 15 detik; embedding tetap 5 detik agar tidak menahan
+ * pembuatan/perubahan laporan. Kegagalan tidak pernah dilempar:
  * kegagalan / timeout / respons tidak valid → null, sehingga pemanggil memakai fallback
  * (autofill available:false, matching leksikal tanpa visual).
  */
-export const AI_TIMEOUT_MS = 5_000;
+export const AI_TIMEOUT_MS = 15_000;
+export const AI_EMBED_TIMEOUT_MS = 5_000;
 
 const AutofillResponse = z.object({
   name: z.string().trim().min(1).max(120).nullable().optional(),
@@ -32,7 +34,12 @@ export function aiConfigured(): boolean {
   return env().AI_SERVICE_URL.trim().length > 0;
 }
 
-async function post<S extends z.ZodType>(path: string, body: unknown, schema: S): Promise<z.infer<S> | null> {
+async function post<S extends z.ZodType>(
+  path: string,
+  body: unknown,
+  schema: S,
+  timeoutMs = AI_TIMEOUT_MS,
+): Promise<z.infer<S> | null> {
   if (!aiConfigured()) return null;
   const base = env().AI_SERVICE_URL.replace(/\/+$/, "");
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -42,7 +49,7 @@ async function post<S extends z.ZodType>(path: string, body: unknown, schema: S)
       method: "POST",
       headers,
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       console.warn(`[ai] ${path} → HTTP ${res.status}`);
@@ -82,5 +89,10 @@ export function composeDescription(ai: AiAutofill): string {
 /** POST {AI_SERVICE_URL}/embed — embedding teks (nama + deskripsi) dan/atau gambar. */
 export function aiEmbed(input: { text?: string | null; imageUrl?: string | null }): Promise<AiEmbedding | null> {
   if (!input.text && !input.imageUrl) return Promise.resolve(null);
-  return post("/embed", { text: input.text ?? null, imageUrl: input.imageUrl ?? null }, EmbedResponse);
+  return post(
+    "/embed",
+    { text: input.text ?? null, imageUrl: input.imageUrl ?? null },
+    EmbedResponse,
+    AI_EMBED_TIMEOUT_MS,
+  );
 }

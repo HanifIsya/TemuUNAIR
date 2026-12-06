@@ -20,7 +20,7 @@ beforeAll(async () => {
         res.end(JSON.stringify(body));
       };
       if (mode === "error") return send(500, { detail: "boom" });
-      if (mode === "slow") return void setTimeout(() => send(200, { name: "telat" }), 6_000);
+      if (mode === "slow") return void setTimeout(() => send(200, { name: "telat" }), 20_000);
       if (req.url === "/autofill") {
         return send(200, mode === "invalid" ? { name: 123 } : { name: "Dompet", category: "dompet", color: "black", attributes: ["kulit"], confidence: 0.9 });
       }
@@ -79,7 +79,7 @@ describe("AiService", () => {
     expect(await aiAutofill("http://x/y.png")).toBeNull();
   });
 
-  it("lebih dari 5 detik → timeout → null", async () => {
+  it("lebih dari 15 detik → timeout → null", async () => {
     mode = "slow";
     const { aiAutofill, AI_TIMEOUT_MS } = await ai();
     const t0 = Date.now();
@@ -87,5 +87,5 @@ describe("AiService", () => {
     const elapsed = Date.now() - t0;
     expect(elapsed).toBeGreaterThanOrEqual(AI_TIMEOUT_MS - 100);
     expect(elapsed).toBeLessThan(AI_TIMEOUT_MS + 1_500);
-  }, 10_000);
+  }, 25_000);
 });

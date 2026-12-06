@@ -103,7 +103,7 @@ Cakupan saat ini:
 - `tests/unit/score.test.ts` (`test:unit`): leksikal (contoh README "Dompet hitam" ↔ "Black wallet" ↔ "Tempat kartu
   warna gelap"), warna, lokasi, waktu, normalisasi bobot, band, embedding, ciri khusus bukan input.
 - `tests/unit/ai.test.ts` (`test:unit`): AiService terhadap server tiruan — respons valid, token Bearer, respons tidak
-  sesuai kontrak / HTTP 500 / timeout 5 detik → `null` (fallback).
+  sesuai kontrak / HTTP 500 / timeout 15 detik → `null` (fallback).
 - `profile-saved-notifications.test.ts` (Prompt 2): `/api/meta`, `/api/me/summary`, `/api/me/settings`, simpanan
   idempoten, notifikasi (list, filter, unread-count, read, read-all).
 
@@ -135,11 +135,13 @@ Semua endpoint di `docs/api-contract.md` §11 sudah ada dan teruji (`/api` dihil
 | 53 | `GET /admin/flags`, `PATCH /admin/flags/{id}` | ✓ |
 | — | utilitas `GET /health`, `GET /admin/health` | ✓ |
 
+**Perlu konfigurasi untuk aktif:**
+- **Layanan AI (YOLO/CLIP)** — implementasi ada di `../ai-service`; perlu deploy dan konfigurasi `AI_SERVICE_URL` /
+  `AI_SERVICE_TOKEN`. Tanpa konfigurasi itu, autofill `available:false` dan matching memakai kemiripan leksikal.
+
 **Sengaja ditunda:**
 - **SSO UNAIR / Cybercampus OnePass** — login masih NIM/NIP + kata sandi lokal (bcrypt); integrasi resmi belum tersedia.
 - **Ekspor analitik PDF/Excel** — `GET /admin/analytics/export` menjawab 501.
-- **Layanan AI (YOLO/CLIP)** — kontrak siap (api-contract §10); tanpa `AI_SERVICE_URL`, autofill `available:false`
-  dan matching memakai kemiripan leksikal tanpa komponen visual.
 - **Realtime chat (SSE/WebSocket)** — saat ini polling `GET /conversations/{id}/messages?after=<id>`; rencana migrasi
   di backend-design §5.3.
 - **Push notification perangkat** (FCM) — notifikasi saat ini in-app.

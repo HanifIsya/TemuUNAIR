@@ -689,7 +689,7 @@ Verifikasi lewat `/verify`; status turunan diatur sistem (409); `selesai` tidak 
 | 14 | Klaim hanya untuk laporan found; penemu yang melihat laporan lost orang lain diarahkan membuat laporan found (prefill). Untuk laporan found `source=user` yang barangnya dititipkan ke kantor (punya inventory), verifikator tetap penemu; admin wilayah boleh memindai QR saat pengambilan. |
 | 15 | Matching rule-v1: semantic leksikal (sinonim ID↔EN) sampai AI tersedia, `semanticMethod` dicatat jujur; visual `null` tanpa AI; pasangan < 40 tidak disimpan; laporan final → match `diabaikan`; notifikasi `match` sekali per pasangan bila kedua laporan terverifikasi & skor ≥ `minScore`. |
 | 16 | Middleware CORS memakai runtime **edge** (default), bukan `nodejs`: middleware Node meng-clone body request sehingga upload multipart besar kadang sampai ke handler tanpa field. `CORS_ORIGINS` tetap dibaca saat runtime. |
-| 17 | AiService: `POST /autofill` & `/embed`, timeout 5 detik, token opsional `AI_SERVICE_TOKEN`; semua kegagalan → fallback, tidak pernah melempar. |
+| 17 | AiService: `POST /autofill` (15 dtk) & `/embed` (5 dtk), `AI_SERVICE_TOKEN` opsional selama AI mati, wajib sama di backend/service saat aktif; semua kegagalan → fallback. |
 | 18 | Admin tidak mengajukan klaim (403). Untuk barang titipan, admin yang menyetujui klaim menjadi `holder` (lawan bicara pengklaim); untuk barang pengguna yang disengketakan, admin memutuskan tetapi lawan bicara tetap penemu. |
 | 19 | Saat sengketa/titipan, penemu tidak menerima bukti klaim maupun `referenceCiriKhusus`; klaim ditahan diberi flag `onHold`. |
 | 20 | Kedaluwarsa serah terima dievaluasi lazy (lihat §4.3); QR punya TTL 30 menit sendiri dan dirotasi tiap dibuka. |
