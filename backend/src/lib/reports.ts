@@ -200,9 +200,13 @@ function ownerName(r: ReportRow, viewer: UserRow): string {
 }
 
 /** Bentuk `Report` (api-contract §1.1). Tidak pernah memuat ciri_khusus/nomor_seri.
- *  `searchScore` = relevansi pencarian deskripsi 0–100 (null di luar endpoint pencarian). */
+ *  `searchScore` = relevansi pencarian deskripsi 0–100 (null di luar endpoint pencarian).
+ *  `canEdit`/`canCancel` juga disertakan sejak patch ini supaya daftar `Laporan`
+ *  (GET /me/reports, /reports, /reports/recommendations) bisa menampilkan tombol
+ *  Edit/Batalkan tanpa harus membuka detail — flag gerbang tetap dihitung di server. */
 export function toReportDto(r: ReportRow, viewer: UserRow, searchScore: number | null = null) {
   const isAdmin = viewer.role === "admin";
+  const isReporter = r.reporter_id === viewer.id;
   return {
     id: r.kode,
     type: r.type,
@@ -230,6 +234,8 @@ export function toReportDto(r: ReportRow, viewer: UserRow, searchScore: number |
     isMine: r.reporter_id === viewer.id,
     isSaved: r.is_saved,
     searchScore,
+    canEdit: isReporter && EDITABLE_STATUSES.includes(r.status),
+    canCancel: isReporter && CANCELLABLE_STATUSES.includes(r.status),
   };
 }
 

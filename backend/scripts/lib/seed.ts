@@ -26,6 +26,10 @@ export const DEMO_ACCOUNTS = {
   dimas: { nimNip: "152211133002", password: DEMO_PASSWORDS.user },
   rani: { nimNip: "082211633003", password: DEMO_PASSWORDS.user },
   satria: { nimNip: "032211133004", password: DEMO_PASSWORDS.user },
+  rizaldi: { nimNip: "187241005", password: DEMO_PASSWORDS.user },
+  mayshaAkmala: { nimNip: "187241038", password: DEMO_PASSWORDS.user },
+  hanif: { nimNip: "187241045", password: DEMO_PASSWORDS.user },
+  abdul: { nimNip: "187241111", password: DEMO_PASSWORDS.user },
   suspended: { nimNip: "012211133047", password: DEMO_PASSWORDS.user },
 } as const;
 
@@ -140,21 +144,59 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
         [name, kind, parent ? loc[parent] : null, flags.meeting ?? false, flags.storage ?? false],
       );
     };
+    // Lokasi asli UNAIR — kampus, fakultas/tingkat gedung, dan titik penting.
+    // Hanya lokasi yang memang ada & umum diketahui; tidak ada nama karangan.
+    // Kampus B (Mulyorejo): semua fakultas & titik utama.
+    // Kampus C (Dharmawangsa): FST & sekitarnya.
+    // Kampus A (Kampus Dharmawangsa/Selama): area RS & sekitarnya.
     await addLoc("Kampus A", "kampus", null);
     await addLoc("Kampus B", "kampus", null);
     await addLoc("Kampus C", "kampus", null);
+
+    // --- Kampus B ---
+    await addLoc("Kantor Rektorat", "gedung", "Kampus B");
+    await addLoc("Gedung Bina Pendidikan", "gedung", "Kampus B");
     await addLoc("Perpustakaan Kampus B", "gedung", "Kampus B");
     await addLoc("Perpustakaan Pusat", "gedung", "Kampus B");
+    await addLoc("Fakultas Ekonomi dan Bisnis", "gedung", "Kampus B");
+    await addLoc("Fakultas Ilmu Sosial dan Ilmu Politik", "gedung", "Kampus B");
     await addLoc("FISIP UNAIR", "gedung", "Kampus B");
-    await addLoc("Fakultas Vokasi", "gedung", "Kampus B");
     await addLoc("Fakultas Hukum", "gedung", "Kampus B");
+    await addLoc("Fakultas Psikologi", "gedung", "Kampus B");
+    await addLoc("Fakultas Vokasi", "gedung", "Kampus B");
+    await addLoc("Fakultas Logika", "gedung", "Kampus B");
+    await addLoc("Fakultas Ilmu Budaya", "gedung", "Kampus B");
+    await addLoc("Masjid Ulul Albab", "gedung", "Kampus B");
+    await addLoc("Airlangga Convention Center", "gedung", "Kampus B");
+    await addLoc("Asrama Mahasiswa", "gedung", "Kampus B");
+    await addLoc("Graha UNAIR", "gedung", "Kampus B");
+    // --- Kampus C ---
     await addLoc("FST UNAIR", "gedung", "Kampus C");
+    await addLoc("Fakultas Sains dan Teknologi", "gedung", "Kampus C");
+    await addLoc("Fakultas Kesehatan Masyarakat", "gedung", "Kampus C");
+    await addLoc("Fakultas Farmasi", "gedung", "Kampus C");
+    await addLoc("Fakultas Kedokteran Gigi", "gedung", "Kampus C");
+    await addLoc("Fakultas Kedokteran", "gedung", "Kampus C");
+    await addLoc("Rumah Sakit Universitas Airlangga", "gedung", "Kampus C");
+    // --- Kampus A / Dharmawangsa ---
+    await addLoc("RS Dr. Soetomo", "gedung", "Kampus A");
+    await addLoc("Pascasarjana UNAIR", "gedung", "Kampus A");
+
+    // Titik penting / Lost & Found
     await addLoc("Kantor Lost & Found Kampus B", "titik", "Perpustakaan Kampus B", { meeting: true, storage: true });
     await addLoc("Lobby Perpustakaan", "titik", "Perpustakaan Kampus B", { meeting: true });
     await addLoc("Pos Satpam Kampus B", "titik", "Kampus B", { meeting: true });
+    await addLoc("Pos Satpam Kampus C", "titik", "Kampus C", { meeting: true });
     await addLoc("Kantor Lost & Found FISIP", "titik", "FISIP UNAIR", { storage: true });
     await addLoc("Lobby FISIP", "titik", "FISIP UNAIR", { meeting: true });
     await addLoc("Kantor Lost & Found Kampus C", "titik", "Kampus C", { meeting: true, storage: true });
+    await addLoc("Kantin Pusat UNAIR", "titik", "Kampus B", { meeting: true });
+    await addLoc("Kantin FST", "titik", "FST UNAIR", { meeting: true });
+    await addLoc("Parkir Kampus B", "titik", "Kampus B", { meeting: true });
+    await addLoc("Parkir Kampus C", "titik", "Kampus C", { meeting: true });
+    await addLoc("Lobby Gedung Bina Pendidikan", "titik", "Gedung Bina Pendidikan", { meeting: true });
+    await addLoc("Lobby Fakultas Ekonomi dan Bisnis", "titik", "Fakultas Ekonomi dan Bisnis", { meeting: true });
+    await addLoc("Hall Masjid Ulul Albab", "titik", "Masjid Ulul Albab", { meeting: true });
 
     // -- Kategori -------------------------------------------------------------
     const cat: Record<string, string> = {};
@@ -253,6 +295,42 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
       civitas: "mahasiswa",
       faculty: "Fakultas Hukum",
       prodi: "Ilmu Hukum",
+    });
+    await addUser("rizaldi", {
+      nimNip: DEMO_ACCOUNTS.rizaldi.nimNip,
+      name: "Rizaldi Rizki Saputra",
+      email: "rizaldi.rizki@unair.ac.id",
+      phone: "081234560001",
+      civitas: "mahasiswa",
+      faculty: "Fakultas Vokasi",
+      prodi: "Teknik Informatika",
+    });
+    await addUser("mayshaAkmala", {
+      nimNip: DEMO_ACCOUNTS.mayshaAkmala.nimNip,
+      name: "Maysha Akmala Dina Azzahra",
+      email: "maysha.akmala@unair.ac.id",
+      phone: "081234560002",
+      civitas: "mahasiswa",
+      faculty: "Fakultas Ilmu Sosial dan Ilmu Politik",
+      prodi: "Ilmu Komunikasi",
+    });
+    await addUser("hanif", {
+      nimNip: DEMO_ACCOUNTS.hanif.nimNip,
+      name: "Hanif Isya Annafi",
+      email: "hanif.isya@unair.ac.id",
+      phone: "081234560003",
+      civitas: "mahasiswa",
+      faculty: "Fakultas Vokasi",
+      prodi: "Teknik Informatika",
+    });
+    await addUser("abdul", {
+      nimNip: DEMO_ACCOUNTS.abdul.nimNip,
+      name: "Abdul Hakim Fathur Rochman",
+      email: "abdul.hakim@unair.ac.id",
+      phone: "081234560004",
+      civitas: "mahasiswa",
+      faculty: "Fakultas Ekonomi dan Bisnis",
+      prodi: "Manajemen",
     });
     await addUser("suspended", {
       nimNip: DEMO_ACCOUNTS.suspended.nimNip,
