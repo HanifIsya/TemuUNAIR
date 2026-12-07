@@ -15,6 +15,7 @@
     "ai:check": "tsx scripts/check-ai.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
+    "db:seed:additive": "tsx scripts/seed-additive.ts",
     "db:reset": "tsx scripts/migrate.ts && tsx scripts/seed.ts",
     "db:bootstrap": "tsx scripts/bootstrap.ts",
     "test:api": "vitest run --config vitest.config.mts",

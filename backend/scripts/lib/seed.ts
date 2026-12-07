@@ -159,20 +159,19 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
     await addLoc("Perpustakaan Kampus B", "gedung", "Kampus B");
     await addLoc("Perpustakaan Pusat", "gedung", "Kampus B");
     await addLoc("Fakultas Ekonomi dan Bisnis", "gedung", "Kampus B");
-    await addLoc("Fakultas Ilmu Sosial dan Ilmu Politik", "gedung", "Kampus B");
     await addLoc("FISIP UNAIR", "gedung", "Kampus B");
     await addLoc("Fakultas Hukum", "gedung", "Kampus B");
     await addLoc("Fakultas Psikologi", "gedung", "Kampus B");
     await addLoc("Fakultas Vokasi", "gedung", "Kampus B");
-    await addLoc("Fakultas Logika", "gedung", "Kampus B");
     await addLoc("Fakultas Ilmu Budaya", "gedung", "Kampus B");
+    await addLoc("Fakultas Perikanan dan Kelautan", "gedung", "Kampus C");
+    await addLoc("Fakultas Kedokteran Hewan", "gedung", "Kampus C");
     await addLoc("Masjid Ulul Albab", "gedung", "Kampus B");
     await addLoc("Airlangga Convention Center", "gedung", "Kampus B");
     await addLoc("Asrama Mahasiswa", "gedung", "Kampus B");
-    await addLoc("Graha UNAIR", "gedung", "Kampus B");
+    await addLoc("Sekolah Pascasarjana", "gedung", "Kampus B");
     // --- Kampus C ---
     await addLoc("FST UNAIR", "gedung", "Kampus C");
-    await addLoc("Fakultas Sains dan Teknologi", "gedung", "Kampus C");
     await addLoc("Fakultas Kesehatan Masyarakat", "gedung", "Kampus C");
     await addLoc("Fakultas Farmasi", "gedung", "Kampus C");
     await addLoc("Fakultas Kedokteran Gigi", "gedung", "Kampus C");
@@ -180,7 +179,6 @@ export async function runSeed(databaseUrl: string, opts: SeedOptions = {}): Prom
     await addLoc("Rumah Sakit Universitas Airlangga", "gedung", "Kampus C");
     // --- Kampus A / Dharmawangsa ---
     await addLoc("RS Dr. Soetomo", "gedung", "Kampus A");
-    await addLoc("Pascasarjana UNAIR", "gedung", "Kampus A");
 
     // Titik penting / Lost & Found
     await addLoc("Kantor Lost & Found Kampus B", "titik", "Perpustakaan Kampus B", { meeting: true, storage: true });
