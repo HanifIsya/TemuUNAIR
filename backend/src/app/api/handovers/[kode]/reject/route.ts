@@ -4,7 +4,8 @@ import { addSystemMessage } from "@/lib/conversations";
 import { withTransaction } from "@/lib/db";
 import { longDateLabel, wibTimeLabel } from "@/lib/format";
 import { ScheduleSchema, assertParty, loadHandoverForAction, validateSchedule } from "@/lib/handover-actions";
-import { expireStaleHandovers, findHandoverById, recomputeClaimReports, toHandoverDto } from "@/lib/handovers";
+import { expireStaleHandovers, findHandoverById, recomputeClaimReports, releaseDirectReservation, toHandoverDto } from "@/lib/handovers";
+import { assertDirectReportsAvailable } from "@/lib/direct-contact";
 import { conflict, ok, parseJson, route } from "@/lib/http";
 import { setInventoryStatusForReport } from "@/lib/inventory";
 import { notify } from "@/lib/notifications";
@@ -38,11 +39,19 @@ export const POST = route<{ kode: string }>(async (req, { params }) => {
       h.id,
       body.reason || "Ditolak salah satu pihak.",
     ]);
-    await setInventoryStatusForReport(tx, h.report_id, ["dijadwalkan_diambil"], "menunggu_pengambilan", viewer.id, `Jadwal ${h.kode} dibatalkan.`);
+    if (h.status === "terjadwal") {
+      await releaseDirectReservation(tx, h);
+      await setInventoryStatusForReport(tx, h.report_id, ["dijadwalkan_diambil"],
+        h.direct_contact ? "tersimpan" : "menunggu_pengambilan", viewer.id, `Jadwal ${h.kode} dibatalkan.`);
+    }
 
     let resultHandoverId = h.id;
     let message = `Jadwal serah terima ${h.kode} ditolak${body.reason ? `: ${body.reason}` : "."}`;
     if (body.proposeNew && newAt) {
+      if (h.direct_contact) {
+        await recomputeClaimReports(tx, [h.report_id, h.lost_report_id]);
+        await assertDirectReportsAvailable(tx, h.report_id, h.lost_report_id);
+      }
       const { rows } = await tx.query<{ id: string; kode: string }>(
         `INSERT INTO handovers (claim_id, conversation_id, report_id, inventory_item_id, owner_id, holder_id, proposed_by_id,
                                 scheduled_at, meeting_location_id, note, status, method)

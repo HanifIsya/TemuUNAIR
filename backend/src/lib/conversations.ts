@@ -26,6 +26,7 @@ export async function addSystemMessage(client: Queryable, conversationId: string
 export async function createConversationForClaim(
   client: Queryable,
   claim: { id: string; found_report_id: string; claimant_id: string; holder_id: string },
+  openingMessage = OPENING_MESSAGE,
 ): Promise<string> {
   const { rows } = await client.query<{ id: string }>(
     `INSERT INTO conversations (claim_id, report_id, claimant_id, holder_id, status, last_message_at)
@@ -33,7 +34,7 @@ export async function createConversationForClaim(
     [claim.id, claim.found_report_id, claim.claimant_id, claim.holder_id],
   );
   const id = rows[0]!.id;
-  await addSystemMessage(client, id, OPENING_MESSAGE);
+  await addSystemMessage(client, id, openingMessage);
   await addSystemMessage(client, id, SAFETY_MESSAGE);
   return id;
 }

@@ -15,6 +15,7 @@ import {
   toReportDetailDto,
   toReportDto,
   validateReportInput,
+  verifiedStatusFor,
   type ReportRow,
 } from "@/lib/reports";
 import { COLORS, PUBLIC_REPORT_STATUSES, type ColorCode } from "@/lib/status";
@@ -85,19 +86,20 @@ export const GET = route(async (req) => {
   return ok(paged(rows.map((r) => toReportDto(r, viewer)), q, total));
 });
 
-/** POST /api/reports — laporan pengguna; status awal menunggu_verifikasi. */
+/** POST /api/reports — publikasi langsung untuk frontend baru, antrean lama untuk klien lama. */
 export const POST = route(async (req) => {
   const viewer = await requireUser(req);
-  const body = await parseJson(req, CreateReportSchema);
+  const body = await parseJson(req, CreateReportSchema.extend({ publish: z.boolean().optional() }));
   await validateReportInput(body, viewer, new Set(Object.keys(body)));
   const v = normalizeReportInput(body);
+  const status = body.publish ? verifiedStatusFor(v.type) : "menunggu_verifikasi";
 
   const kode = await withTransaction(async (tx) => {
     const { rows } = await tx.query<{ id: string; kode: string }>(
       `INSERT INTO reports (type, source, reporter_id, created_by_id, name, category_id, color_code, color_other,
                             location_id, location_text, occurred_date, occurred_time, description, ciri_khusus,
                             nomor_seri, additional_info, condition, image_upload_id, status)
-       VALUES ($1, 'user', $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'menunggu_verifikasi')
+       VALUES ($1, 'user', $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
        RETURNING id, kode`,
       [
         v.type,
@@ -116,19 +118,20 @@ export const POST = route(async (req) => {
         v.additionalInfo,
         v.condition,
         v.imageUploadId,
+        status,
       ],
     );
     const created = rows[0]!;
     await tx.query(
       `INSERT INTO report_status_history (report_id, from_status, to_status, changed_by_id)
-       VALUES ($1, NULL, 'menunggu_verifikasi', $2)`,
-      [created.id, viewer.id],
+       VALUES ($1, NULL, $2, $3)`,
+      [created.id, status, viewer.id],
     );
     await notify(
       viewer.id,
       "report",
       "Laporan berhasil dikirim",
-      `${v.name} sedang menunggu verifikasi petugas.`,
+      body.publish ? `${v.name} telah dipublikasikan.` : `${v.name} sedang menunggu verifikasi petugas.`,
       { route: "item", refId: created.kode },
       tx,
     );

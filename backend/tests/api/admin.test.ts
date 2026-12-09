@@ -519,9 +519,10 @@ describe("analitik (dataset terkendali, period=custom)", () => {
 describe("pengguna & status akun (dijalankan terakhir: mengubah sesi admin)", () => {
   it("daftar tanpa kontak, detail dengan counts & rating", async () => {
     const list = (await api("GET", "/api/admin/users?q=Maysha", { token: admin.token })).body.data.items;
-    expect(list[0]).toMatchObject({ name: "Maysha Putri", nimNip: DEMO_ACCOUNTS.maysha.nimNip, role: "user", statusLabel: "Aktif" });
-    expect(list[0]).not.toHaveProperty("email");
-    expect(list[0]).not.toHaveProperty("phone");
+    const mayshaAccount = list.find((account: { nimNip: string }) => account.nimNip === DEMO_ACCOUNTS.maysha.nimNip);
+    expect(mayshaAccount).toMatchObject({ name: "Maysha Putri", nimNip: DEMO_ACCOUNTS.maysha.nimNip, role: "user", statusLabel: "Aktif" });
+    expect(mayshaAccount).not.toHaveProperty("email");
+    expect(mayshaAccount).not.toHaveProperty("phone");
     const admins = (await api("GET", "/api/admin/users?role=admin", { token: admin.token })).body.data.items;
     expect(admins.map((u: { name: string }) => u.name).sort()).toEqual(["Bambang Setiawan", "Putri Rahmawati"]);
     const byNim = (await api("GET", `/api/admin/users?q=${DEMO_ACCOUNTS.dimas.nimNip}`, { token: admin.token })).body.data.items;

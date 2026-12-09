@@ -13,9 +13,11 @@ export const GET = route(async (req) => {
 });
 
 const weight = z.number().min(0).max(1);
+const minScore = z.number().int().min(50, "minScore minimal 50.").max(95, "minScore maksimal 95.");
+const ThresholdSchema = z.object({ minScore }).strict();
 const ConfigSchema = z
   .object({
-    minScore: z.number().int().min(50, "minScore minimal 50.").max(95, "minScore maksimal 95."),
+    minScore,
     highScore: z.number().int().min(51).max(100),
     weights: z
       .object({ semantic: weight, attribute: weight, visual: weight, location: weight, time: weight })
@@ -23,6 +25,28 @@ const ConfigSchema = z
     dateWindowDays: z.number().int().min(1).max(365),
   })
   .strict();
+
+/** PATCH /api/admin/match-config — hanya mengubah ambang rekomendasi. */
+export const PATCH = route(async (req) => {
+  const admin = await requireAdmin(req);
+  const body = await parseJson(req, ThresholdSchema);
+  const result = await withTransaction(async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock($1)", [MATCHING_LOCK_KEY]);
+    const before = await loadMatchConfig(tx);
+    if (before.minScore === body.minScore) return toMatchConfigDto(before);
+    await tx.query(
+      `UPDATE match_config SET min_score = $1::smallint, high_score = GREATEST(high_score, $1::smallint + 1),
+                               updated_by_id = $2, updated_at = now() WHERE id = 1`,
+      [body.minScore, admin.id],
+    );
+    const recomputed = await recomputeAllMatches(tx, { notify: true });
+    await logAdminActivity(admin.id, "match_config.update", { type: "match_config", ref: "1" },
+      `Mengubah ambang matching menjadi ${body.minScore}%`,
+      { before: before.minScore, after: body.minScore, recomputed }, tx);
+    return { ...toMatchConfigDto(await loadMatchConfig(tx)), recomputed };
+  });
+  return ok(result);
+});
 
 /**
  * PUT /api/admin/match-config — super admin. Menyimpan konfigurasi lalu menghitung ulang SEMUA match

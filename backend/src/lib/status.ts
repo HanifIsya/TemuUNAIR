@@ -17,6 +17,7 @@ export const REPORT_STATUS = {
 } as const;
 
 export const CLAIM_STATUS = {
+  kontak: "Dalam Percakapan",
   menunggu_verifikasi: "Menunggu Verifikasi",
   disetujui: "Disetujui",
   ditolak: "Ditolak",

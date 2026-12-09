@@ -525,6 +525,11 @@ Subset field `POST /reports` (kecuali `type`). 403 bukan pelapor · 409 status t
 ```
 
 ### `GET /reports/{kode}/matches` — pelapor / admin
+
+Flutter menggunakan endpoint ini pada detail laporan milik pengguna. Untuk
+laporan hilang ditampilkan sisi `found`; untuk laporan temuan ditampilkan sisi
+`lost`. Skor dan ambang mengikuti respons server. Feed umum tidak digunakan
+sebagai pengganti hasil rekomendasi yang kosong.
 List `Match` urut skor. **Pelapor** hanya melihat match yang: tidak `diabaikan`, skor ≥ `minScore`, dan laporan
 **lawan** sudah terverifikasi & belum final — laporan miliknya sendiri boleh masih `menunggu_verifikasi`
 (backend-design §5.1). **Admin** melihat semua (query opsional `status=baru|ditinjau|diabaikan`).
@@ -606,7 +611,36 @@ aktif → `dibatalkan`, klaim tertahan kembali ke antrian. 409 bila serah terima
 
 ## 6. Chat
 
-Percakapan **hanya dibuat sistem** saat klaim disetujui; tidak ada endpoint pembuatan.
+### `POST /reports/{kode}/contact` — Hubungi pelapor
+
+Body `{ "relatedReportId": "TMU-1234" }`. Untuk menghubungi pelapor barang
+hilang, `relatedReportId` wajib menunjuk laporan temuan milik pemanggil.
+Untuk menghubungi pelapor barang temuan, laporan kehilangan milik pemanggil
+boleh ditautkan. Penemu barang titipan adalah admin yang tercatat pada laporan.
+Aturan berlaku untuk akun aktif dan laporan publik.
+
+Respons `201` → `Conversation`; `200` mengembalikan percakapan aktif yang
+sudah dibuat untuk pemilik dan barang yang sama. Pengguna langsung bisa
+mengirim pesan. Tidak ada isian bukti atau persetujuan klaim sebagai
+prasyarat. Membuka chat atau mengusulkan jadwal tidak mereservasi barang.
+
+Pemanggil memilih tanggal, waktu, dan titik temu. Konfirmasi pihak lain
+mereservasi barang untuk satu transaksi. Pembatalan atau kedaluwarsa
+melepas reservasi. Pemilik menunjukkan QR dan penemu memindainya. Pemindaian
+yang berhasil menyelesaikan laporan terkait dan mengunci percakapan transaksi
+tersebut. Jalur klaim lama tetap tersedia untuk kompatibilitas.
+
+### Publikasi dan konfigurasi APK Maysha
+
+- `POST /reports` dengan `publish: true` segera memublikasikan laporan valid.
+  Foto tetap opsional untuk kehilangan dan wajib untuk temuan. Klien lama
+  tanpa field `publish` tetap masuk antrean moderasi.
+- `PATCH /admin/match-config` dengan `{ "minScore": 75 }` mengubah ambang
+  rekomendasi untuk admin aktif. Bobot dan jendela tanggal tetap dikelola
+  melalui `PUT` khusus super admin.
+
+Percakapan lama dibuat sistem saat klaim disetujui. APK Maysha memakai
+endpoint kontak langsung di atas.
 
 ### `GET /conversations` — user → list `Conversation` (query `status` opsional), urut `lastMessageAt` desc.
 ### `GET /conversations/{id}` — peserta → `Conversation` · 403 bukan peserta.

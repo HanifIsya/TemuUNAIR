@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/auth";
 import { addSystemMessage, getConversationForViewer, LOCKED_CLOSED, LOCKED_DONE } from "@/lib/conversations";
 import { withTransaction } from "@/lib/db";
+import { assertDirectReportsAvailable } from "@/lib/direct-contact";
 import { longDateLabel, wibTimeLabel } from "@/lib/format";
 import { ScheduleSchema, validateSchedule } from "@/lib/handover-actions";
 import { expireStaleHandovers, findHandoverById, toHandoverDto } from "@/lib/handovers";
@@ -26,7 +27,11 @@ export const POST = route<{ id: string }>(async (req, { params }) => {
     if (lock[0]!.status === "selesai") throw conflict(LOCKED_DONE);
     if (lock[0]!.status === "ditutup") throw conflict(LOCKED_CLOSED);
     const { rows: claimNow } = await tx.query<{ status: string }>("SELECT status FROM claims WHERE id = $1 FOR UPDATE", [conv.claim_id]);
-    if (claimNow[0]?.status !== "disetujui") throw conflict("Klaim untuk percakapan ini belum/tidak lagi disetujui.");
+    if (claimNow[0]?.status === "kontak") {
+      await assertDirectReportsAvailable(tx, conv.report_id, claimRows[0]!.lost_report_id);
+    } else if (claimNow[0]?.status !== "disetujui") {
+      throw conflict("Percakapan ini tidak dapat menjadwalkan serah terima.");
+    }
     const { rows: active } = await tx.query(
       "SELECT 1 FROM handovers WHERE claim_id = $1 AND status IN ('menunggu_konfirmasi', 'terjadwal')",
       [conv.claim_id],

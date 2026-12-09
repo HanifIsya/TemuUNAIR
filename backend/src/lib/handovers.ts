@@ -42,6 +42,7 @@ export interface HandoverRow {
   // join
   claim_kode: string;
   lost_report_id: string | null;
+  direct_contact: boolean;
   report_kode: string;
   report_name: string;
   image_key: string | null;
@@ -50,7 +51,7 @@ export interface HandoverRow {
 }
 
 const HANDOVER_SELECT = `
-  SELECT h.*, cl.kode AS claim_kode, cl.lost_report_id,
+  SELECT h.*, cl.kode AS claim_kode, cl.lost_report_id, cl.direct_contact,
          r.kode AS report_kode, r.name AS report_name, up.file_key AS image_key,
          inv.kode AS inventory_kode, l.name AS location_name
     FROM handovers h
@@ -124,6 +125,13 @@ export async function recomputeClaimReports(
   for (const id of ids) await recomputeReportStatus(client, id, minScore);
 }
 
+/** Direct contact only reserves the item while a mutually accepted appointment is active. */
+export async function releaseDirectReservation(client: Queryable, h: HandoverRow): Promise<void> {
+  if (h.direct_contact && h.status === "terjadwal") {
+    await client.query("UPDATE claims SET status = 'kontak' WHERE id = $1 AND status = 'disetujui'", [h.claim_id]);
+  }
+}
+
 /**
  * Kedaluwarsa lazy (dievaluasi saat endpoint serah terima dibaca/dipakai):
  *  - `terjadwal` yang lewat jadwal + 24 jam tanpa pindai,
@@ -153,6 +161,7 @@ export async function expireStaleHandovers(): Promise<void> {
       if (!rows[0]?.stale) return;
       const wasScheduled = rows[0].status === "terjadwal";
       await tx.query("UPDATE handovers SET status = 'kedaluwarsa', qr_token_hash = NULL WHERE id = $1", [id]);
+      if (wasScheduled) await releaseDirectReservation(tx, { ...pre, status: "terjadwal" });
       if (pre.conversation_id) {
         await tx.query(
           "UPDATE conversations SET status = 'aktif' WHERE id = $1 AND status IN ('menunggu_jadwal', 'terjadwal')",
@@ -166,7 +175,10 @@ export async function expireStaleHandovers(): Promise<void> {
             : "Usulan jadwal serah terima kedaluwarsa karena waktunya sudah lewat. Silakan ajukan jadwal baru.",
         );
       }
-      await setInventoryStatusForReport(tx, pre.report_id, ["dijadwalkan_diambil"], "menunggu_pengambilan", null, "Jadwal serah terima kedaluwarsa.");
+      if (wasScheduled) {
+        await setInventoryStatusForReport(tx, pre.report_id, ["dijadwalkan_diambil"],
+          pre.direct_contact ? "tersimpan" : "menunggu_pengambilan", null, "Jadwal serah terima kedaluwarsa.");
+      }
       await recomputeClaimReports(tx, [pre.report_id, pre.lost_report_id]);
     });
   }

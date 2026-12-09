@@ -57,7 +57,7 @@ async function newFound(token: string, o: Record<string, unknown> = {}) {
     }),
     "buat laporan temuan",
   );
-  await ok201(await api("POST", `/api/admin/reports/${d.id}/verify`, { token: admin.token }), "verifikasi");
+  if (!o.publish) await ok201(await api("POST", `/api/admin/reports/${d.id}/verify`, { token: admin.token }), "verifikasi");
   return { kode: d.id as string, secret };
 }
 
@@ -79,7 +79,7 @@ async function newLost(token: string, o: Record<string, unknown> = {}) {
     }),
     "buat laporan hilang",
   );
-  await ok201(await api("POST", `/api/admin/reports/${d.id}/verify`, { token: admin.token }), "verifikasi");
+  if (!o.publish) await ok201(await api("POST", `/api/admin/reports/${d.id}/verify`, { token: admin.token }), "verifikasi");
   return d.id as string;
 }
 
@@ -96,6 +96,94 @@ async function claim(token: string, foundKode: string, o: Record<string, unknown
 const statusOf = async (kode: string) => (await api("GET", `/api/reports/${kode}`, { token: superAdmin.token })).body.data.status;
 const convOf = async (token: string, id: string) => (await api("GET", `/api/conversations/${id}`, { token })).body.data;
 const schedule = (o: Record<string, unknown> = {}) => ({ scheduledDate: wibDate(1), scheduledTime: "10:00", meetingLocationId: posSatpam, ...o });
+
+describe("alur Maysha: publikasi, kontak langsung, lalu QR", () => {
+  it("kedua arah masuk ke chat yang sama; QR menyelesaikan hanya satu transaksi", async () => {
+    const found = await newFound(dimas.token, { publish: true });
+    const lost = await newLost(maysha.token, { publish: true });
+    const contact = (token: string, kode: string, relatedReportId?: string) =>
+      api("POST", `/api/reports/${kode}/contact`, { token, json: { relatedReportId } });
+    expect(["menunggu_klaim", "potensi_cocok"]).toContain(await statusOf(found.kode));
+    expect(["aktif", "potensi_cocok"]).toContain(await statusOf(lost));
+    expect((await contact(dimas.token, found.kode)).status).toBe(403);
+    expect((await contact(dimas.token, lost)).status).toBe(422);
+
+    const [fromFinder, fromSeeker] = await Promise.all([
+      contact(dimas.token, lost, found.kode),
+      contact(maysha.token, found.kode, lost),
+    ]);
+    expect([fromFinder.status, fromSeeker.status].sort()).toEqual([200, 201]);
+    expect(fromFinder.body.data.id).toBe(fromSeeker.body.data.id);
+    const conversation = fromSeeker.body.data;
+    const other = await ok201(await contact(rani.token, found.kode), "percakapan kedua");
+    const report = (await api("GET", `/api/reports/${found.kode}`, { token: maysha.token })).body.data;
+    expect(report).not.toHaveProperty("ciriKhusus");
+    expect((await api("GET", `/api/conversations/${conversation.id}/messages`, { token: rani.token })).status).toBe(403);
+    expect((await api("POST", `/api/conversations/${conversation.id}/messages`, {
+      token: dimas.token, json: { text: "Saya menemukan barangnya." },
+    })).status).toBe(201);
+    expect((await api("POST", `/api/claims/${conversation.claimId}/approve`, { token: dimas.token, json: {} })).status).toBe(409);
+
+    const propose = (id: string, token: string) =>
+      api("POST", `/api/conversations/${id}/handovers`, { token, json: schedule() });
+    const primary = await ok201(await propose(conversation.id, maysha.token), "usul jadwal");
+    const competing = await ok201(await propose(other.id, rani.token), "usul jadwal lain");
+    const approve = (kode: string, token: string) => api("POST", `/api/handovers/${kode}/accept`, { token });
+    expect((await approve(primary.id, maysha.token)).status).toBe(403);
+    expect((await approve(primary.id, dimas.token)).status).toBe(200);
+    expect((await approve(competing.id, dimas.token)).status).toBe(409);
+    expect(await statusOf(found.kode)).toBe("terjadwal");
+    expect((await api("GET", `/api/handovers/${primary.id}/qr`, { token: dimas.token })).status).toBe(403);
+    const qr = await ok201(await api("GET", `/api/handovers/${primary.id}/qr`, { token: maysha.token }), "QR pemilik");
+    const scan = (token: string) => api("POST", "/api/handovers/scan", {
+      token, json: { qrPayload: qr.qrPayload, handoverId: primary.id },
+    });
+    expect((await scan(rani.token)).status).toBe(403);
+    expect((await scan(dimas.token)).body.data.conversationLocked).toBe(true);
+    expect((await scan(dimas.token)).body.details.reason).toBe("used");
+    expect(await statusOf(found.kode)).toBe("selesai");
+    expect(await statusOf(lost)).toBe("selesai");
+    expect((await convOf(maysha.token, conversation.id)).locked).toBe(true);
+    expect((await convOf(rani.token, other.id)).locked).toBe(false);
+  });
+
+  it("pembatalan jadwal membebaskan barang untuk percakapan lain", async () => {
+    const found = await newFound(dimas.token, { publish: true });
+    const reserve = async (token: string) => {
+      const c = await ok201(await api("POST", `/api/reports/${found.kode}/contact`, { token, json: {} }), "chat");
+      const h = await ok201(await api("POST", `/api/conversations/${c.id}/handovers`, { token, json: schedule() }), "usulan");
+      expect((await api("POST", `/api/handovers/${h.id}/accept`, { token: dimas.token })).status).toBe(200);
+      return h;
+    };
+    const first = await reserve(maysha.token);
+    expect((await api("POST", `/api/handovers/${first.id}/reject`, { token: dimas.token, json: {} })).status).toBe(200);
+    expect((await reserve(rani.token)).id).not.toBe(first.id);
+  });
+
+  it("admin yang mengunggah titipan menjadi penemu dan memindai QR tanpa persetujuan klaim", async () => {
+    const upload = await uploadFile(admin.token, { purpose: "report" });
+    const { report, inventory } = await ok201(await api("POST", "/api/admin/reports", {
+      token: admin.token,
+      json: {
+        source: "admin_titip", type: "found", name: unique("Dompet titipan"),
+        categoryId: ids.category("Elektronik"), colorCode: "hitam", locationId: ids.location("Fakultas Hukum"),
+        occurredDate: wibDate(0), description: "Ditemukan di dekat loket.", ciriKhusus: "Tanda di bagian dalam.",
+        condition: "baik", imageUploadId: upload.body.data.id,
+        storage: { locationId: ids.location("Kantor Lost & Found Kampus B") },
+      },
+    }), "barang titipan");
+    const chat = await ok201(await api("POST", `/api/reports/${report.id}/contact`, { token: maysha.token, json: {} }), "chat titipan");
+    expect((await convOf(admin.token, chat.id)).myRole).toBe("holder");
+    const h = await ok201(await api("POST", `/api/conversations/${chat.id}/handovers`, { token: maysha.token, json: schedule() }), "usulan");
+    expect((await api("POST", `/api/handovers/${h.id}/accept`, { token: admin.token })).status).toBe(200);
+    const qr = await ok201(await api("GET", `/api/handovers/${h.id}/qr`, { token: maysha.token }), "QR");
+    expect((await api("POST", "/api/handovers/scan", {
+      token: admin.token, json: { qrPayload: qr.qrPayload },
+    })).status).toBe(200);
+    const stored = await api("GET", `/api/admin/inventory/${inventory.id}`, { token: admin.token });
+    expect(stored.body.data.status).toBe("sudah_diambil");
+  });
+});
 
 /** Laporan temuan → klaim → approve → usulan → accept. Mengembalikan konteks transaksi terjadwal. */
 async function scheduledTransaction(claimant: Session, holder: Session) {

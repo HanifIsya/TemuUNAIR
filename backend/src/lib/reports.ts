@@ -384,7 +384,7 @@ export async function validateReportInput(
   if (input.occurredDate > todayWib()) add("occurredDate", "Tanggal kejadian tidak boleh di masa depan.");
   if (input.type === "found") {
     if (!input.condition) add("condition", "Kondisi barang wajib untuk laporan temuan.");
-    if (!input.ciriKhusus) add("ciriKhusus", "Ciri khusus wajib untuk laporan temuan (dasar verifikasi klaim).");
+    if (!input.ciriKhusus) add("ciriKhusus", "Ciri khusus wajib untuk laporan temuan dan hanya terlihat oleh penemu dan admin.");
     if (!input.imageUploadId) add("imageUploadId", "Foto wajib untuk laporan temuan.");
   }
 

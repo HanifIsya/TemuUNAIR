@@ -729,3 +729,26 @@ Perubahan UI Flutter hanya dikerjakan pada fase integrasi.
 9. **Auth**: simpan token (remember me), kirim Bearer, arahkan ke `session-expired` saat 401.
 10. **Gambar**: `image` berupa URL dari `GET /uploads/...`; gambar private (bukti klaim, lampiran chat)
     dimuat dengan header `Authorization`.
+## Integrasi branch `feat/maysha-frontend`
+
+Branch dimulai dari frontend Maysha `f974d06`. APK uji menggunakan
+`https://temuunair-backend.onrender.com/api`. Beranda dan aset mengambil
+acuan frontend Maysha; login, laporan, rekomendasi, dan serah terima memakai
+data API. Detail laporan menampilkan rekomendasi untuk mode pencari maupun
+penemu, sesuai ambang backend.
+
+APK Maysha memakai publikasi langsung dan tombol **Hubungi pelapor** dari
+desain asli. Search tetap memakai pencarian deskripsi yang tersedia;
+rekomendasi kedua peran mengikuti ambang admin dan autofill temuan memakai
+YOLO melalui layanan AI. Ciri khusus tetap hanya terlihat oleh pihak yang
+berhak sesuai kontrak.
+
+Migrasi `0003_direct_contact.sql` menambahkan penanda kontak langsung pada
+relasi transaksi. Status internal `kontak` tidak memblokir rekomendasi,
+membutuhkan persetujuan klaim, ataupun mereservasi barang. Kunci laporan
+diurutkan agar konfirmasi jadwal yang bersaing hanya mereservasi satu
+transaksi. Pembatalan/kedaluwarsa melepas reservasi kontak langsung;
+pemindaian QR sah mengunci chat transaksi itu. Data historis mempertahankan
+alur klaim lama.
+
+Render menjalankan migrasi ini saat startup sebelum membuka API untuk trafik.

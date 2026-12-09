@@ -26,6 +26,13 @@ export const POST = route<{ kode: string }>(async (req, { params }) => {
     if (c.status !== "menunggu_verifikasi") throw conflict("Klaim ini sudah diputuskan.");
     if (c.approved_other) throw conflict("Barang ini sedang dalam proses serah terima dengan pengklaim lain.");
     await assertCanDecide(tx, viewer, c);
+    if (c.lost_report_id) {
+      const { rowCount } = await tx.query(
+        `SELECT 1 FROM claims WHERE direct_contact AND lost_report_id = $1 AND status IN ('disetujui', 'selesai')`,
+        [c.lost_report_id],
+      );
+      if (rowCount) throw conflict("Laporan kehilangan sudah mengikuti transaksi serah terima lain.");
+    }
 
     // Barang titipan: admin yang menyetujui menjadi pemegang barang (lawan bicara pengklaim).
     const holderId = c.found_source === "admin_titip" ? viewer.id : c.holder_id;

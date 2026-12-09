@@ -224,8 +224,16 @@ describe("alur matching: visibilitas, notifikasi, status turunan", () => {
     expect(after.score).toBe(100); // kategori & warna sama
     expect(after.score).not.toBe(before.score);
 
-    const strict = { ...DEFAULT_CONFIG, minScore: 95, highScore: 99 };
-    await api("PUT", "/api/admin/match-config", { token: superAdmin.token, json: strict });
+    await api("PUT", "/api/admin/match-config", { token: superAdmin.token, json: DEFAULT_CONFIG });
+    expect((await api("PATCH", "/api/admin/match-config", {
+      token: maysha.token, json: { minScore: 95 },
+    })).status).toBe(403);
+    expect((await api("PATCH", "/api/admin/match-config", {
+      token: admin.token, json: { minScore: 40 },
+    })).status).toBe(422);
+    const strict = await api("PATCH", "/api/admin/match-config", { token: admin.token, json: { minScore: 95 } });
+    expect(strict.status).toBe(200);
+    expect(strict.body.data).toMatchObject({ minScore: 95, highScore: 96, weights: DEFAULT_CONFIG.weights });
     const m2 = (await api("GET", `/api/matches/${matchId}`, { token: admin.token })).body.data;
     expect(m2.score).toBe(before.score);
     expect(m2.band).toBe("rendah");

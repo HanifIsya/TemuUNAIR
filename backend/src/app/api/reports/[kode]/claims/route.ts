@@ -52,7 +52,7 @@ export const POST = route<{ kode: string }>(async (req, { params }) => {
 
     const { rows: state } = await tx.query<{ approved: boolean; mine: boolean }>(
       `SELECT bool_or(status = 'disetujui') AS approved,
-              bool_or(claimant_id = $2 AND status IN ('menunggu_verifikasi', 'disetujui')) AS mine
+              bool_or(claimant_id = $2 AND status IN ('kontak', 'menunggu_verifikasi', 'disetujui')) AS mine
          FROM claims WHERE found_report_id = $1`,
       [r.id, viewer.id],
     );
