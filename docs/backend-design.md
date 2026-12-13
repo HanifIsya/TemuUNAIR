@@ -368,7 +368,7 @@ Route bertanda 🆕 belum ada di FE dan perlu ditambahkan pada fase integrasi (l
 | `my-reports` | `MyReports` | Statistik, tab Semua/Hilang/Ditemukan, edit, batalkan | `GET /me/reports`, `GET /me/summary`, `POST /reports/{kode}/cancel` |
 | `my-lost`, `my-found` | `GenericUserPage` | Laporan sendiri per jenis | `GET /me/reports?type=` |
 | `report` | `ReportChoice` | Pilih jenis | — |
-| `report-lost`, `report-found` | `ReportForm` | Foto, nama, kategori, warna, kondisi, lokasi, tanggal, waktu, deskripsi, ciri khusus | `POST /uploads`, `POST /ai/autofill`, `POST /reports`, `PATCH /reports/{kode}` |
+| `report-lost`, `report-found` | `ReportForm` | Foto dari kamera atau galeri (opsional untuk hilang, wajib untuk temuan), nama, kategori, warna (saran lokal bila AI tidak memberikan warna), kondisi, lokasi, tanggal, waktu, deskripsi, ciri khusus | `POST /uploads`, `POST /ai/autofill`, `POST /reports`, `PATCH /reports/{kode}` |
 | `report-success` | `_ReportSuccess` | Status awal | (respons `POST /reports`) |
 | `item:<id>` | `ItemDetail` | Detail publik (tanpa ciri khusus), skor, simpan, laporkan. Tombol **"Ajukan Verifikasi Kepemilikan"** (found) menggantikan "Hubungi pelapor"; pada laporan lost milik orang lain: **"Saya menemukan barang ini"** → `report-found` terisi awal | `GET /reports/{kode}`, `PUT/DELETE /me/saved/{kode}` |
 | 🆕 `claim:<kode>` | form klaim | Pilih laporan hilang sendiri (opsional), bukti kepemilikan, jawaban ciri khusus, foto opsional | `GET /me/reports?type=lost`, `POST /uploads` (`purpose=claim_proof`), `POST /reports/{kode}/claims` |
@@ -751,4 +751,21 @@ transaksi. Pembatalan/kedaluwarsa melepas reservasi kontak langsung;
 pemindaian QR sah mengunci chat transaksi itu. Data historis mempertahankan
 alur klaim lama.
 
-Render menjalankan migrasi ini saat startup sebelum membuka API untuk trafik.
+**Regresi realme 8:** dari beranda atau pencarian, pengguna memilih laporan
+aktif miliknya sebelum kontak. Pencari juga boleh memilih chat tanpa laporan.
+Pemilik bisa melengkapi tautan kosong pada chat langsung sebelum reservasi;
+pasangan yang sudah diisi tidak diganti. QR menyelesaikan pasangan tertaut
+saja, dan hanya pemilik yang belum memberi rating dapat menilai.
+
+APK memisahkan hasil pencarian selesai dari hasil aktif. Relevansi pencarian
+di bawah 10/100 tetap bisa dibuka di kelompok tersendiri (bukan ambang matching).
+Inventaris aktif mengikuti tiga status `inventoryStored`; lainnya di riwayat.
+Jika layanan AI tidak memberikan warna, saran lokal membandingkan warna tengah dan tepi foto,
+mengabaikan hasil ambigu dan mengutamakan pilihan manual. Ringkasan manajemen
+mengikuti `dashboard.totals`, waktu log ditampilkan dalam WIB, dan menonaktifkan
+inventaris memerlukan konfirmasi di aplikasi.
+
+Rilis Android `Temu Unair` 1.0.1+2 menggunakan logo TemuUNAIR dan ID paket
+`com.example.isit`. Build produksi memakai `TEMU_KEYSTORE` dan `TEMU_KEY_PASS`
+dari lingkungan build dengan alias `temuunair`. Tanpa keystore, hasil release
+belum ditandatangani. Pembaruan di tempat membutuhkan sertifikat yang sama.

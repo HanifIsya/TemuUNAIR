@@ -11,7 +11,6 @@ import 'app/widgets.dart';
 import 'screens/admin_screens.dart';
 import 'screens/chat_screens.dart';
 import 'screens/claims_screens.dart';
-import 'screens/home_screen.dart';
 import 'screens/public_screens.dart';
 import 'screens/user_screens.dart';
 
@@ -76,7 +75,7 @@ class _TemuAppState extends State<TemuApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Temu UNAIR',
+      title: 'Temu Unair',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       home: AnimatedBuilder(
@@ -92,7 +91,10 @@ class _TemuAppState extends State<TemuApp> {
     final viewport = _buildViewport(context);
 
     if (isMobile) {
-      return Scaffold(backgroundColor: AppColors.bg, body: viewport);
+      return Scaffold(
+        backgroundColor: AppColors.bg,
+        body: SafeArea(child: viewport),
+      );
     }
 
     return Scaffold(
@@ -228,7 +230,7 @@ class _TemuAppState extends State<TemuApp> {
   }
 
   Widget _userContent(String route) {
-    if (route == 'home') return FigmaHome(state: _state);
+    if (route == 'home') return UserHome(state: _state);
     if (route == 'my-reports') return MyReports(state: _state);
     if (route.startsWith('search')) {
       final query = route.contains(':')
@@ -245,9 +247,15 @@ class _TemuAppState extends State<TemuApp> {
     }
     if (route == 'report-success') return _ReportSuccess(state: _state);
     if (route.startsWith('item:')) {
-      final id = route.substring(route.indexOf(':') + 1);
+      final parts = route.split(':');
+      final id = parts[1];
       final report = _state.reportById(id) ?? _placeholderReport(id);
-      return ItemDetail(state: _state, report: report);
+      return ItemDetail(
+        key: ValueKey(route),
+        state: _state,
+        report: report,
+        relatedReportId: parts.length > 2 ? parts[2] : null,
+      );
     }
     if (route == 'chat') return ChatList(state: _state);
     if (route.startsWith('chat-room')) {
@@ -258,7 +266,7 @@ class _TemuAppState extends State<TemuApp> {
           requestedId ??
           (_state.conversations.isEmpty ? null : _state.conversations.first.id);
       if (id == null) return ChatList(state: _state);
-      return ChatRoom(state: _state, conversationId: id);
+      return ChatRoom(key: ValueKey(id), state: _state, conversationId: id);
     }
     if (route == 'chat-empty') {
       return _SimplePage(
@@ -297,6 +305,15 @@ class _TemuAppState extends State<TemuApp> {
   }
 
   Widget _adminContent(String route) {
+    if (route == 'chat' ||
+        route.startsWith('chat-room:') ||
+        route.startsWith('appointment') ||
+        route.startsWith('qr-') ||
+        route == 'handover-complete' ||
+        route == 'handovers' ||
+        route == 'notifications') {
+      return _userContent(route);
+    }
     if (route == 'admin-dashboard') return AdminDashboard(state: _state);
     if (route == 'admin-tools') return AdminTools(state: _state);
     if (route == 'admin-reports' ||
@@ -436,7 +453,7 @@ class _ReportSuccess extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Laporan tersimpan dan masuk ke antrean verifikasi. Kamu akan menerima notifikasi saat status berubah.',
+          'Laporan sudah dipublikasikan. Kamu akan menerima notifikasi jika ada kecocokan atau pesan baru.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 14, height: 1.6, color: AppColors.muted),
         ),

@@ -361,6 +361,8 @@ Hanya kategori `active`. Daftar warna lengkap: backend-design §4.7.
 
 ### `POST /uploads` — user (`/api/uploads`)
 `multipart/form-data`: `file` (jpg/png/webp, maks 5 MB), `purpose` = `report` \| `claim_proof` \| `chat` \| `avatar`.
+
+Formulir laporan memakai `purpose=report` baik untuk foto kamera maupun galeri. Membatalkan pemilihan tidak mengirim unggahan.
 Visibilitas ditentukan server: `report`/`avatar` → `public`; `claim_proof`/`chat` → `private`.
 201:
 ```json
@@ -617,6 +619,10 @@ Body `{ "relatedReportId": "TMU-1234" }`. Untuk menghubungi pelapor barang
 hilang, `relatedReportId` wajib menunjuk laporan temuan milik pemanggil.
 Untuk menghubungi pelapor barang temuan, laporan kehilangan milik pemanggil
 boleh ditautkan. Penemu barang titipan adalah admin yang tercatat pada laporan.
+Pada chat langsung yang belum tertaut, pemilik dapat mengirim `relatedReportId`
+sebelum reservasi. Mengganti pasangan, menautkan sebagai pihak lain pada chat
+lama, atau menautkan setelah reservasi menghasilkan 409. Tanpa ID, chat tetap
+bisa dibuka. QR hanya menyelesaikan laporan yang ditautkan.
 Aturan berlaku untuk akun aktif dan laporan publik.
 
 Respons `201` → `Conversation`; `200` mengembalikan percakapan aktif yang

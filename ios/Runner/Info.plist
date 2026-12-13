@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Gunakan kamera untuk memotret barang atau memindai QR serah terima.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Pilih foto barang dari galeri untuk laporan atau pencarian.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

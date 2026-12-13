@@ -32,6 +32,7 @@ class AppState extends ChangeNotifier {
   List<InventoryItem> inventory = [];
   List<Conversation> conversations = [];
   final Map<String, List<Message>> messages = {};
+  final Map<String, int> _lastFetchedMessageIds = {};
   List<AppNotification> notifications = [];
 
   List<Claim> claims = [];
@@ -174,6 +175,7 @@ class AppState extends ChangeNotifier {
     inventory = [];
     conversations = [];
     messages.clear();
+    _lastFetchedMessageIds.clear();
     notifications = [];
     claims = [];
     claimsToReview = [];
@@ -325,12 +327,14 @@ class AppState extends ChangeNotifier {
       'admin-analytics',
       'admin-profile',
     ];
-    if (roots.contains(r)) {
+    final nestedChat = r == 'chat' && (isAdmin || route == 'profile');
+    if (roots.contains(r) && !nestedChat) {
       stack = [r];
     } else {
       stack = [...stack, r];
     }
     notifyListeners();
+    if (r == 'chat') unawaited(_loadConversations());
   }
 
   void back() {
@@ -507,6 +511,20 @@ class AppState extends ChangeNotifier {
     return report;
   }
 
+  Future<List<Report>> loadReportMatches(Report report) async {
+    final otherSide = report.type == ReportType.lost ? 'found' : 'lost';
+    final data = await api.get('/reports/${report.id}/matches', query: {
+      'limit': 10,
+    });
+    final items = data is Map ? data['items'] : null;
+    if (items is! List) return [];
+    return [
+      for (final match in items.whereType<Map<String, dynamic>>())
+        if (match[otherSide] case final Map<String, dynamic> other)
+          Report.fromJson({...other, 'score': match['score']}),
+    ];
+  }
+
   Future<Report> createReport({
     required ReportType type,
     required String name,
@@ -528,6 +546,7 @@ class AppState extends ChangeNotifier {
       '/reports',
       body: {
         'type': reportTypeValue(type),
+        'publish': true,
         'name': name,
         'categoryId': categoryId,
         'colorCode': colorCode,
@@ -568,6 +587,36 @@ class AppState extends ChangeNotifier {
   Future<void> flagReport(String kode, String reason) async {
     await api.post('/reports/$kode/flags', body: {'reason': reason});
     showToast('Laporan diterima dan akan ditinjau petugas.');
+  }
+
+  // Fetch independently: the list shown on "Laporan Saya" may be filtered.
+  Future<List<Report>> contactOptions(ReportType type) async {
+    final allowed = type == ReportType.lost
+        ? const {'aktif', 'potensi_cocok', 'proses_verifikasi'}
+        : const {'menunggu_klaim', 'tersimpan_lnf', 'potensi_cocok', 'proses_verifikasi'};
+    final options = <Report>[];
+    for (var page = 1; ; page++) {
+      final result = await api.get('/me/reports', query: {
+        'type': reportTypeValue(type), 'page': page, 'limit': 100,
+      });
+      final items = _reports(result);
+      options.addAll(items.where((r) => r.type == type && allowed.contains(r.statusCode)));
+      if (items.isEmpty || result is! Map || page * 100 >= (result['total'] ?? 0)) break;
+    }
+    return options;
+  }
+
+  Future<void> contactReporter(String kode, {String? relatedReportId}) async {
+    final data = await api.post(
+      '/reports/$kode/contact',
+      body: {'relatedReportId': ?relatedReportId},
+    );
+    final conversation = Conversation.fromJson(data as Map<String, dynamic>);
+    conversations = [
+      conversation,
+      ...conversations.where((entry) => entry.id != conversation.id),
+    ];
+    go('chat-room:${conversation.id}');
   }
 
   Future<void> toggleSave(String kode) async {
@@ -673,19 +722,35 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   Future<List<Message>> loadMessages(String conversationId) async {
-    final data = await api.get(
-      '/conversations/$conversationId/messages',
-      query: {'limit': 100},
-    );
-    final list = data is Map && data['items'] is List
-        ? (data['items'] as List)
-              .whereType<Map<String, dynamic>>()
-              .map(Message.fromJson)
-              .toList()
-        : _list(data, Message.fromJson);
-    messages[conversationId] = list;
+    final after = _lastFetchedMessageIds[conversationId];
+    final token = api.token;
+    final data = await Future.wait([
+      api.get(
+        '/conversations/$conversationId/messages',
+        query: {'limit': 100, 'after': ?after},
+      ),
+      api.get('/conversations/$conversationId'),
+    ]);
+    if (api.token != token) return [];
+    final latest = _list(data[0], Message.fromJson);
+    if (latest.isNotEmpty) {
+      _lastFetchedMessageIds[conversationId] = latest.last.id;
+    }
+    final merged = {
+      for (final message in messages[conversationId] ?? <Message>[])
+        message.id: message,
+      for (final message in latest) message.id: message,
+    };
+    messages[conversationId] = merged.values.toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+    if (data[1] case final Map<String, dynamic> json when json['id'] != null) {
+      conversations = [
+        Conversation.fromJson(json),
+        ...conversations.where((entry) => entry.id != conversationId),
+      ];
+    }
     notifyListeners();
-    return list;
+    return latest;
   }
 
   Future<Message> sendMessage(
@@ -747,6 +812,17 @@ class AppState extends ChangeNotifier {
     return Handover.fromJson(data as Map<String, dynamic>);
   }
 
+  Future<void> openHandover(String kode) async {
+    try {
+      final handover = await loadHandover(kode);
+      activeHandover = handover;
+      activeConversationId = handover.conversationId;
+      go(handover.status == 'selesai' ? 'handover-complete' : 'appointment-confirm');
+    } on ApiException catch (err) {
+      showToast(err.message);
+    }
+  }
+
   Future<Handover> acceptHandover(String kode) async {
     final data = await api.post('/handovers/$kode/accept');
     return Handover.fromJson(data as Map<String, dynamic>);
@@ -780,7 +856,11 @@ class AppState extends ChangeNotifier {
     final map = (data as Map).cast<String, dynamic>();
     handoverCompleted = true;
     await _loadConversations();
-    await _loadUserCore();
+    if (isAdmin) {
+      await _loadAdminCore();
+    } else {
+      await _loadUserCore();
+    }
     return map;
   }
 
@@ -889,7 +969,7 @@ class AppState extends ChangeNotifier {
   ) async {
     final data = await api.patch('/admin/reports/$kode', body: body);
     final report = Report.fromJson(data as Map<String, dynamic>);
-    await loadAdminReports();
+    await Future.wait([loadAdminReports(), loadAdminDashboard()]);
     notifyListeners();
     return report;
   }
@@ -945,7 +1025,7 @@ class AppState extends ChangeNotifier {
     Map<String, dynamic> body,
   ) async {
     final data = await api.patch('/admin/inventory/$kode', body: body);
-    await loadInventory();
+    await Future.wait([loadInventory(), loadAdminDashboard(), loadAdminReports()]);
     notifyListeners();
     return InventoryItem.fromJson(data as Map<String, dynamic>);
   }
@@ -1014,9 +1094,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> saveMatchConfig(Map<String, dynamic> body) async {
-    matchConfig = (await api.put('/admin/match-config', body: body) as Map)
-        .cast<String, dynamic>();
+  Future<void> saveMinimumMatchScore(int score) async {
+    matchConfig =
+        (await api.patch('/admin/match-config', body: {'minScore': score})
+                as Map)
+            .cast<String, dynamic>();
     await loadAdminDashboard();
     notifyListeners();
   }

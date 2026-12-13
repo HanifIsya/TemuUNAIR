@@ -969,7 +969,7 @@ class BottomNav extends StatelessWidget {
 
   static const adminNav = [
     ['admin-dashboard', 'chart', 'Dashboard'],
-    ['admin-tools', 'menu', 'Tools Manajemen'],
+    ['admin-tools', 'menu', 'Kelola'],
     ['admin-analytics', 'chart', 'Analitik'],
     ['admin-profile', 'user', 'Profil'],
   ];

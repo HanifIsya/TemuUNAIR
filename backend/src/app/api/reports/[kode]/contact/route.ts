@@ -53,6 +53,20 @@ export const POST = route<{ kode: string }>(async (req, { params }) => {
       if (lost && existing.lost_report_id && existing.lost_report_id !== lost.id) {
         throw conflict("Percakapan ini sudah ditautkan ke laporan kehilangan lain.");
       }
+      if (lost && !existing.lost_report_id) {
+        // An unlinked chat may predate the owner's report. Only its owner
+        // can opt in, and never change the pair after reservation.
+        if (viewer.id !== claimantId) throw conflict("Minta pemilik menautkan laporan kehilangan dari akunnya.");
+        await assertDirectReportsAvailable(tx, found.id, lost.id);
+        const linked = await queryOne(
+          `UPDATE claims SET lost_report_id = $2
+            WHERE id = (SELECT claim_id FROM conversations WHERE id = $1)
+              AND direct_contact AND status = 'kontak' AND lost_report_id IS NULL
+            RETURNING id`,
+          [existing.id, lost.id], tx,
+        );
+        if (!linked) throw conflict("Laporan tidak dapat ditautkan pada tahap ini.");
+      }
       return { id: existing.id, created: false };
     }
     await assertDirectReportsAvailable(tx, found.id, lost?.id ?? null);

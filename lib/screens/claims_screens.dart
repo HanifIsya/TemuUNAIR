@@ -239,21 +239,14 @@ class _HandoversScreenState extends State<HandoversScreen> {
         const EmptyState(
           icon: 'shield',
           title: 'Belum ada serah terima',
-          text: 'Serah terima dibuat dari percakapan setelah klaim disetujui.',
+          text: 'Atur waktu dan lokasi serah terima dari percakapan.',
         )
       else
         for (final h in handovers)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Tap(
-              onTap: () {
-                widget.state.activeHandover = h;
-                if (h.canShowQr) {
-                  widget.state.go('qr-code');
-                } else if (h.conversationId != null) {
-                  widget.state.go('chat-room:${h.conversationId}');
-                }
-              },
+              onTap: () => widget.state.openHandover(h.id),
               child: Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(

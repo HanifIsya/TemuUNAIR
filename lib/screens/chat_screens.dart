@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:image_picker/image_picker.dart';
@@ -27,7 +28,12 @@ class ChatList extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppHeader(title: 'Chat', onNotify: () => state.go('notifications')),
+          AppHeader(
+            title: 'Chat',
+            back: state.stack.length > 1,
+            onBack: state.back,
+            onNotify: () => state.go('notifications'),
+          ),
           const Text(
             'Koordinasikan verifikasi dan serah terima.',
             style: TextStyle(fontSize: 15, color: AppColors.muted),
@@ -88,6 +94,15 @@ class ChatList extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
+          if (conversations.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Text(
+                'Belum ada percakapan',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.muted),
+              ),
+            ),
           for (final c in conversations)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -224,6 +239,8 @@ class ChatRoom extends StatefulWidget {
 }
 
 class _ChatRoomState extends State<ChatRoom> {
+  Timer? _poll;
+  bool _refreshing = false;
   final _controller = TextEditingController();
   XFile? _attachment;
   Uint8List? _attachmentBytes;
@@ -310,9 +327,17 @@ class _ChatRoomState extends State<ChatRoom> {
   void initState() {
     super.initState();
     widget.state.activeConversationId = widget.conversationId;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await widget.state.loadMessages(widget.conversationId);
-      final list = widget.state.messages[widget.conversationId] ?? [];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_refreshMessages());
+    });
+    _poll = Timer.periodic(const Duration(seconds: 8), (_) => _refreshMessages());
+  }
+
+  Future<void> _refreshMessages() async {
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      final list = await widget.state.loadMessages(widget.conversationId);
       if (list.isNotEmpty) {
         await widget.state.markConversationRead(
           widget.conversationId,
@@ -320,11 +345,16 @@ class _ChatRoomState extends State<ChatRoom> {
         );
       }
       if (mounted) setState(() {});
-    });
+    } on ApiException {
+      // Keep the displayed history while the connection recovers.
+    } finally {
+      _refreshing = false;
+    }
   }
 
   @override
   void dispose() {
+    _poll?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -660,31 +690,40 @@ class _ChatRoomState extends State<ChatRoom> {
                 ),
               ] else
                 Tap(
-                  onTap: () => widget.state.go('appointment'),
+                   onTap: () {
+                     final handover = conversation.activeHandoverId;
+                     if (handover == null) {
+                       widget.state.go('appointment');
+                     } else {
+                       widget.state.openHandover(handover);
+                     }
+                   },
                   child: Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFFF4C5),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Row(
-                      children: [
-                        TIcon('calendar', size: 22, color: Color(0xFF796000)),
-                        SizedBox(width: 9),
+                     child: Row(
+                       children: [
+                         const TIcon('calendar', size: 22, color: Color(0xFF796000)),
+                         const SizedBox(width: 9),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Ajukan serah terima',
-                                style: TextStyle(
+                                 conversation.activeHandoverId == null
+                                     ? 'Ajukan serah terima'
+                                     : 'Lihat jadwal serah terima',
+                                 style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: Color(0xFF796000),
                                 ),
                               ),
-                              SizedBox(height: 2),
-                              Text(
+                               const SizedBox(height: 2),
+                               const Text(
                                 'Atur waktu dan lokasi yang aman',
                                 style: TextStyle(
                                   fontSize: 12,
@@ -694,7 +733,7 @@ class _ChatRoomState extends State<ChatRoom> {
                             ],
                           ),
                         ),
-                        TIcon('next', size: 18, color: Color(0xFF796000)),
+                         const TIcon('next', size: 18, color: Color(0xFF796000)),
                       ],
                     ),
                   ),
@@ -1119,13 +1158,43 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
   }
 }
 
-class AppointmentConfirm extends StatelessWidget {
+class AppointmentConfirm extends StatefulWidget {
   const AppointmentConfirm({super.key, required this.state});
 
   final AppState state;
 
   @override
+  State<AppointmentConfirm> createState() => _AppointmentConfirmState();
+}
+
+class _AppointmentConfirmState extends State<AppointmentConfirm> {
+  bool _busy = false;
+
+  Future<void> _changeSchedule({required bool accept}) async {
+    final state = widget.state;
+    final handover = state.activeHandover;
+    if (handover == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      state.activeHandover = accept
+          ? await state.acceptHandover(handover.id)
+          : await state.rejectHandover(handover.id);
+      state.showToast(accept ? 'Jadwal disetujui.' : 'Jadwal dibatalkan.');
+    } on ApiException catch (err) {
+      state.showToast(err.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
+    final handover = state.activeHandover;
+    final status = handover?.status;
+    final canAccept = handover?.canAccept == true;
+    final canShowQr = handover?.canShowQr == true;
+    final canScan = handover?.canScan == true;
     var recipientName = 'pihak terkait';
     for (final conversation in state.conversations) {
       if (conversation.id == state.activeConversationId) {
@@ -1153,12 +1222,17 @@ class AppointmentConfirm extends StatelessWidget {
             child: const TIcon('calendar', size: 44, color: AppColors.blue),
           ),
           const SizedBox(height: 16),
-          const Center(child: TBadge('MENUNGGU KONFIRMASI', tone: 'yellow')),
+          Center(
+            child: TBadge(
+              handover?.statusLabel.toUpperCase() ?? 'MENUNGGU KONFIRMASI',
+              tone: status == 'terjadwal' ? 'green' : 'yellow',
+            ),
+          ),
           const SizedBox(height: 12),
-          const Text(
-            'Usulan jadwal terkirim',
+          Text(
+            canAccept ? 'Usulan jadwal serah terima' : 'Jadwal serah terima',
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 27,
               height: 1.25,
               fontWeight: FontWeight.w800,
@@ -1167,7 +1241,11 @@ class AppointmentConfirm extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '$recipientName akan menerima notifikasi dan dapat menyetujui atau mengajukan jadwal baru.',
+            status == 'menunggu_konfirmasi'
+                ? canAccept
+                      ? '$recipientName mengusulkan waktu dan lokasi di bawah ini.'
+                      : 'Menunggu $recipientName menyetujui jadwal.'
+                : 'Periksa waktu dan lokasi serah terima.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 14, height: 1.6, color: AppColors.muted),
           ),
@@ -1179,15 +1257,28 @@ class AppointmentConfirm extends StatelessWidget {
             ['Barang', state.activeHandover?.itemName ?? '-'],
           ]),
           TButton(
-            onTap: () => state.go(
-              state.activeHandover?.canShowQr == true ? 'qr-code' : 'chat',
-            ),
+            onTap: _busy
+                ? null
+                : () {
+                    if (canAccept) {
+                      _changeSchedule(accept: true);
+                    } else if (canShowQr || canScan) {
+                      state.go(canShowQr ? 'qr-code' : 'qr-scanner');
+                    } else {
+                      final conversation = handover?.conversationId;
+                      state.go(conversation == null ? 'chat' : 'chat-room:$conversation');
+                    }
+                  },
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  state.activeHandover?.canShowQr == true
+                  canAccept
+                      ? 'Setujui jadwal'
+                      : canShowQr
                       ? 'Tampilkan QR'
+                      : canScan
+                      ? 'Pindai QR'
                       : 'Kembali ke percakapan',
                   style: const TextStyle(
                     color: Colors.white,
@@ -1200,6 +1291,12 @@ class AppointmentConfirm extends StatelessWidget {
               ],
             ),
           ),
+          if (status == 'menunggu_konfirmasi' || status == 'terjadwal')
+            TButton(
+              kind: 'ghost',
+              label: canAccept ? 'Tolak jadwal' : 'Batalkan jadwal',
+              onTap: _busy ? null : () => _changeSchedule(accept: false),
+            ),
           const SizedBox(height: 8),
           TButton(
             kind: 'ghost',
@@ -1618,6 +1715,8 @@ class _HandoverCompleteState extends State<HandoverComplete> {
             ['Barang', handover?.itemName ?? '-'],
             ['Lokasi', handover?.location ?? '-'],
           ]),
+          if (handover?.myRole == 'owner' && handover?.status == 'selesai' &&
+              (handover?.rating == null || _sent)) ...[
           SectionTitle(
             title: _sent
                 ? 'Terima kasih! Rating $_rating/5'
@@ -1671,10 +1770,11 @@ class _HandoverCompleteState extends State<HandoverComplete> {
                     },
             ),
           ],
+          ],
           const SizedBox(height: 20),
           TButton(
             label: 'Kembali ke beranda',
-            onTap: () => widget.state.go('home'),
+            onTap: () => widget.state.go(widget.state.isAdmin ? 'admin-dashboard' : 'home'),
           ),
           const SizedBox(height: 8),
           TButton(

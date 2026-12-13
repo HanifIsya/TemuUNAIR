@@ -23,6 +23,13 @@ String formatTime(DateTime time) {
   return '$h.$m';
 }
 
+String formatLogTime(Object? value) {
+  final at = DateTime.tryParse(value?.toString() ?? '');
+  if (at == null) return '—';
+  final wib = at.toUtc().add(const Duration(hours: 7));
+  return '${formatIndonesianDate(wib)}, ${formatTime(wib)} WIB';
+}
+
 String initialsOf(String name) {
   final parts = name.trim().split(RegExp(r'\s+'));
   final letters = parts.where((p) => p.isNotEmpty).map((p) => p[0]).join();

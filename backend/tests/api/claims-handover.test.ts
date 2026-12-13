@@ -98,6 +98,32 @@ const convOf = async (token: string, id: string) => (await api("GET", `/api/conv
 const schedule = (o: Record<string, unknown> = {}) => ({ scheduledDate: wibDate(1), scheduledTime: "10:00", meetingLocationId: posSatpam, ...o });
 
 describe("alur Maysha: publikasi, kontak langsung, lalu QR", () => {
+  it("pemilik menautkan laporan setelah chat dibuka; QR menutup pasangan itu saja", async () => {
+    const found = await newFound(dimas.token, { publish: true });
+    const lost = await newLost(maysha.token, { publish: true });
+    const other = await newLost(maysha.token, { publish: true });
+    const contact = (relatedReportId?: string) => api("POST", `/api/reports/${found.kode}/contact`, {
+      token: maysha.token, json: { relatedReportId },
+    });
+    const chat = await ok201(await contact(), "chat tanpa laporan");
+    expect((await api("POST", `/api/reports/${lost}/contact`, {
+      token: dimas.token, json: { relatedReportId: found.kode },
+    })).status).toBe(409);
+    expect((await contact(lost)).body.data.id).toBe(chat.id);
+    expect((await contact(other)).status).toBe(409);
+    const h = await ok201(await api("POST", `/api/conversations/${chat.id}/handovers`, {
+      token: dimas.token, json: schedule(),
+    }), "jadwal");
+    expect((await api("POST", `/api/handovers/${h.id}/accept`, { token: maysha.token })).status).toBe(200);
+    const qr = await ok201(await api("GET", `/api/handovers/${h.id}/qr`, { token: maysha.token }), "QR");
+    expect((await api("POST", "/api/handovers/scan", {
+      token: dimas.token, json: { qrPayload: qr.qrPayload, handoverId: h.id },
+    })).body.data.conversationLocked).toBe(true);
+    expect(await statusOf(lost)).toBe("selesai");
+    expect(await statusOf(found.kode)).toBe("selesai");
+    expect(await statusOf(other)).not.toBe("selesai");
+  });
+
   it("kedua arah masuk ke chat yang sama; QR menyelesaikan hanya satu transaksi", async () => {
     const found = await newFound(dimas.token, { publish: true });
     const lost = await newLost(maysha.token, { publish: true });

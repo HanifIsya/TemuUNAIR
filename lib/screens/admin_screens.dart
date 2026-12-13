@@ -8,6 +8,7 @@ import '../app/api.dart';
 import '../app/app_state.dart';
 import '../app/icons.dart';
 import '../app/models.dart';
+import '../app/photo_color.dart';
 import '../app/theme.dart';
 import '../app/utils.dart';
 import '../app/widgets.dart';
@@ -517,7 +518,7 @@ class AdminTools extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _page([
-      AdminHeader(title: 'Tools Manajemen', go: state.go),
+      AdminHeader(title: 'Manajemen', go: state.go),
       const Text(
         'Kelola seluruh operasional Lost & Found dari satu tempat.',
         style: TextStyle(fontSize: 15, color: AppColors.muted),
@@ -527,8 +528,8 @@ class AdminTools extends StatelessWidget {
         'reports',
         'file',
         'Manajemen Laporan',
-        'Verifikasi, setujui, tolak, dan pantau laporan digital.',
-        '42 memerlukan perhatian',
+        'Pantau laporan dan tindak lanjuti masalah.',
+        '${state.dashboard['totals']?['pendingVerification'] ?? '—'} menunggu verifikasi',
         const Color(0xFFDCEAFF),
         AppColors.blue,
         const [Color(0xFFFFFFFF), Color(0xFFEDF5FF)],
@@ -538,9 +539,9 @@ class AdminTools extends StatelessWidget {
       _tool(
         'inventory',
         'box',
-        'Inventory',
+        'Inventaris',
         'Kelola deposit fisik, lokasi rak, kondisi, dan pengambilan.',
-        '96 barang tersimpan',
+        '${state.dashboard['totals']?['inventoryStored'] ?? '—'} barang tersimpan',
         const Color(0xFFD8F1E8),
         const Color(0xFF1F8871),
         const [Color(0xFFFFFFFF), Color(0xFFE8F8F3)],
@@ -552,7 +553,7 @@ class AdminTools extends StatelessWidget {
         'users',
         'Manajemen Akun',
         'Cari pengguna, tinjau aktivitas, aktivasi, atau suspend akun.',
-        '1.238 pengguna terdaftar',
+        '${state.dashboard['totals']?['users'] ?? '—'} pengguna',
         const Color(0xFFE8E0FB),
         const Color(0xFF7557B0),
         const [Color(0xFFFFFFFF), Color(0xFFF3EFFF)],
@@ -576,7 +577,7 @@ class AdminTools extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Minimum matching score',
+                      'Ambang kecocokan',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -913,10 +914,14 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
         picked.name.isEmpty ? 'barang.jpg' : picked.name,
         'report',
       );
+      final color = await suggestPhotoColor(bytes);
       if (!mounted) return;
       setState(() {
         _photoBytes = bytes;
         _photoUploadId = upload.id;
+        if (color != null && widget.state.meta.colorByCode(color) != null) {
+          _colorCode ??= color;
+        }
       });
     } on ApiException catch (err) {
       if (mounted) widget.state.showToast(err.message);
@@ -1923,6 +1928,14 @@ class AdminInventory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const stored = {'tersimpan', 'menunggu_pengambilan', 'dijadwalkan_diambil'};
+    final active = state.inventory.where((i) => stored.contains(i.statusCode));
+    final archive = state.inventory.where((i) => !stored.contains(i.statusCode));
+    final cutoff = DateTime.now().subtract(const Duration(days: 7));
+    final incoming = active.where((i) => i.statusCode == 'tersimpan' &&
+        (i.receivedAt?.isAfter(cutoff) == true ||
+            (i.storageDetail?.storageCode ?? '').trim().isEmpty));
+    final showIncoming = route == 'admin-incoming';
     return _page([
       AdminHeader(
         title: route == 'admin-incoming' ? 'Barang masuk' : 'Inventaris fisik',
@@ -1945,7 +1958,7 @@ class AdminInventory extends StatelessWidget {
               child: _shortcut(
                 'box',
                 'Barang masuk',
-                '${state.inventory.length} tercatat',
+                '${incoming.length} barang',
                 () => state.go('admin-incoming'),
               ),
             ),
@@ -1957,7 +1970,23 @@ class AdminInventory extends StatelessWidget {
             ? 'Deposit fisik terbaru'
             : 'Inventaris fisik aktif',
       ),
-      for (final item in state.inventory)
+      if ((showIncoming ? incoming : active).isEmpty)
+        const Text('Belum ada barang pada daftar ini.'),
+      for (final item in showIncoming ? incoming : active)
+        _itemRow(item),
+      if (!showIncoming && archive.isNotEmpty)
+        ExpansionTile(
+          title: Text('Riwayat inventaris (${archive.length})'),
+          children: [for (final item in archive) _itemRow(item)],
+        ),
+      const InfoNote(
+        text: 'Daftar ini hanya memuat barang yang diserahkan secara fisik ke kantor Lost & Found.',
+        icon: 'box',
+      ),
+    ]);
+  }
+
+  Widget _itemRow(InventoryItem item) =>
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Tap(
@@ -2020,13 +2049,7 @@ class AdminInventory extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      const InfoNote(
-        text: 'Daftar ini hanya memuat barang yang diserahkan secara fisik ke kantor Lost & Found.',
-        icon: 'box',
-      ),
-    ]);
-  }
+        );
 
   Widget _shortcut(
     String icon,
@@ -2156,6 +2179,26 @@ class AdminItemDetail extends StatelessWidget {
           kind: 'danger',
           onTap: () async {
             try {
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (dialog) => AlertDialog(
+                  title: const Text('Nonaktifkan barang?'),
+                  content: Text(
+                    '${item.id} • ${item.name}\n\nLaporan terkait akan dibatalkan dan klaim terbuka akan ditutup.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialog, false),
+                      child: const Text('Batal'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialog, true),
+                      child: const Text('Nonaktifkan', style: TextStyle(color: AppColors.red)),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed != true || !context.mounted) return;
               await state.updateInventory(item.id, {
                 'status': 'tidak_aktif',
                 'note': 'Dinonaktifkan oleh admin',
@@ -3135,26 +3178,7 @@ class _MatchingConfigState extends State<MatchingConfig> {
             : () async {
                 setState(() => _saving = true);
                 try {
-                  final weights =
-                      config['weights'] ??
-                      const {
-                        'semantic': 0.3,
-                        'attribute': 0.25,
-                        'visual': 0.2,
-                        'location': 0.15,
-                        'time': 0.1,
-                      };
-                  await widget.state.saveMatchConfig({
-                    'minScore': value.round(),
-                    'highScore':
-                        ((config['highScore'] as num?)?.toInt() ?? 85) >
-                            value.round()
-                        ? (config['highScore'] as num).toInt()
-                        : value.round() + 1,
-                    'weights': weights,
-                    'dateWindowDays':
-                        (config['dateWindowDays'] as num?)?.toInt() ?? 60,
-                  });
+                  await widget.state.saveMinimumMatchScore(value.round());
                   widget.state.showToast('Konfigurasi matching diperbarui.');
                 } on ApiException catch (err) {
                   widget.state.showToast(err.message);
@@ -3227,6 +3251,7 @@ class AdminMore extends StatelessWidget {
           title: 'Administrasi',
           items: const [
             ['admin-logs', 'file', 'Log aktivitas'],
+            ['chat', 'chat', 'Percakapan barang titipan'],
             ['admin-settings', 'settings', 'Pengaturan admin'],
             ['admin-matching', 'sparkle', 'Konfigurasi matching'],
           ],
@@ -3234,6 +3259,7 @@ class AdminMore extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         TButton(
+          kind: 'secondary',
           onTap: () => state.go('admin-logout'),
           child: const Row(
             mainAxisSize: MainAxisSize.min,
@@ -3318,7 +3344,7 @@ class AdminMore extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${logs[i]['at']?.toString() ?? ''} • ${logs[i]['admin']?.toString() ?? 'Admin'}',
+                          '${formatLogTime(logs[i]['at'])} • ${logs[i]['admin']?.toString() ?? 'Admin'}',
                           style: const TextStyle(
                             fontSize: 12,
                             color: AppColors.muted,

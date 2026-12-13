@@ -29,11 +29,20 @@ android {
         versionName = flutter.versionName
     }
 
+    val releaseStore = System.getenv("TEMU_KEYSTORE")
+    signingConfigs {
+        if (!releaseStore.isNullOrBlank()) {
+            create("production") {
+                storeFile = file(releaseStore)
+                storePassword = System.getenv("TEMU_KEY_PASS")
+                keyAlias = "temuunair"
+                keyPassword = storePassword
+            }
+        }
+    }
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("production")
         }
     }
 }
