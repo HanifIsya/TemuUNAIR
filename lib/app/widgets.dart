@@ -654,38 +654,62 @@ class ReportCard extends StatelessWidget {
   }
 }
 
+class FieldLabel extends StatelessWidget {
+  const FieldLabel(this.label, {super.key, required this.isRequired});
+
+  final String label;
+  final bool isRequired;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      text: label,
+      children: [
+        if (isRequired)
+          const TextSpan(
+            text: ' *',
+            semanticsLabel: ', wajib diisi',
+            style: TextStyle(color: AppColors.red),
+          ),
+      ],
+    ),
+    style: const TextStyle(
+      fontSize: 14,
+      fontWeight: FontWeight.w700,
+      color: AppColors.ink,
+    ),
+  );
+}
+
 class TField extends StatelessWidget {
   const TField({
     super.key,
     required this.label,
     required this.child,
     this.error = false,
+    this.isRequired = false,
+    this.errorText = 'Kolom ini wajib diisi.',
   });
 
   final String label;
   final Widget child;
   final bool error;
+  final bool isRequired;
+  final String errorText;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            color: AppColors.ink,
-          ),
-        ),
+        FieldLabel(label, isRequired: isRequired),
         const SizedBox(height: 7),
         child,
         if (error) ...[
           const SizedBox(height: 5),
-          const Text(
-            'Kolom ini wajib diisi.',
-            style: TextStyle(fontSize: 12, color: Color(0xFFB8404B)),
+          Text(
+            errorText,
+            style: const TextStyle(fontSize: 12, color: Color(0xFFB8404B)),
           ),
         ],
       ],
@@ -722,6 +746,27 @@ InputDecoration tInputDecoration({
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(13),
       borderSide: const BorderSide(color: AppColors.blue, width: 1.4),
+    ),
+  );
+}
+
+class ReasonField extends StatelessWidget {
+  const ReasonField(this.controller, {super.key, required this.minimum, required this.maximum});
+  final TextEditingController controller;
+  final int minimum;
+  final int maximum;
+
+  @override
+  Widget build(BuildContext context) => TField(
+    label: 'Alasan',
+    isRequired: true,
+    child: TextField(
+      controller: controller,
+      maxLines: 3,
+      maxLength: maximum,
+      decoration: tInputDecoration(hint: 'Jelaskan alasannya…').copyWith(
+        helperText: 'Minimal $minimum karakter.',
+      ),
     ),
   );
 }
@@ -903,9 +948,10 @@ class RowItem extends StatelessWidget {
 }
 
 class ToastBar extends StatelessWidget {
-  const ToastBar({super.key, required this.text});
+  const ToastBar({super.key, required this.text, this.isError = false});
 
   final String text;
+  final bool isError;
 
   @override
   Widget build(BuildContext context) {
@@ -917,7 +963,7 @@ class ToastBar extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
-            color: const Color(0xFF17365F),
+            color: isError ? const Color(0xFF992F3D) : const Color(0xFF17365F),
             borderRadius: BorderRadius.circular(14),
             boxShadow: const [
               BoxShadow(
@@ -929,7 +975,7 @@ class ToastBar extends StatelessWidget {
           ),
           child: Row(
             children: [
-              const TIcon('check', size: 18, color: Colors.white),
+              TIcon(isError ? 'close' : 'check', size: 18, color: Colors.white),
               const SizedBox(width: 9),
               Expanded(
                 child: Text(

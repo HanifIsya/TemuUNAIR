@@ -535,6 +535,7 @@ class _SearchPageState extends State<SearchPage> {
   DateTime? _dateFrom;
   DateTime? _dateTo;
   List<Report> _results = [];
+  int _searchId = 0;
   bool _loading = false;
   String? _error;
 
@@ -561,6 +562,7 @@ class _SearchPageState extends State<SearchPage> {
   String get _sortValue => _sort == 'Terbaru' ? 'recent' : 'relevance';
 
   void _onChanged(String _) {
+    _searchId++;
     setState(() => _error = null);
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 420), _run);
@@ -570,9 +572,27 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _run() async {
+    if (!mounted) return;
+    _debounce?.cancel();
+    final request = ++_searchId;
     final q = _query;
+    if (q.length > 200 || (_dateFrom != null && _dateTo != null &&
+        _dateFrom!.isAfter(_dateTo!))) {
+      setState(() {
+        _loading = false;
+        _error = q.length > 200 ? 'Pencarian maksimal 200 karakter.'
+            : 'Tanggal awal tidak boleh melewati tanggal akhir.';
+      });
+      return;
+    }
     if (q.length < 2) {
-      if (mounted) setState(() => _results = widget.state.reports);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = q.isEmpty ? null : 'Masukkan minimal 2 karakter untuk mencari.';
+          _results = widget.state.reports;
+        });
+      }
       return;
     }
     setState(() {
@@ -589,19 +609,19 @@ class _SearchPageState extends State<SearchPage> {
         dateTo: _dateTo == null ? null : _ymd(_dateTo!),
         sort: _sortValue,
       );
-      if (!mounted) return;
+      if (!mounted || request != _searchId) return;
       setState(() {
         _results = list;
         _loading = false;
       });
     } on ApiException catch (err) {
-      if (!mounted) return;
+      if (!mounted || request != _searchId) return;
       setState(() {
         _loading = false;
         _error = err.message;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || request != _searchId) return;
       setState(() {
         _loading = false;
         _error = 'Pencarian gagal. Periksa koneksi lalu coba lagi.';
@@ -613,12 +633,16 @@ class _SearchPageState extends State<SearchPage> {
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   Future<void> _searchByPhoto() async {
-    final picker = ImagePicker();
-    final picked = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-    );
-    if (picked == null) return;
+    final XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600);
+    } catch (_) {
+      if (mounted) widget.state.showError('Galeri tidak dapat dibuka. Periksa izin akses foto.');
+      return;
+    }
+    if (!mounted || picked == null) return;
+    _debounce?.cancel();
+    final request = ++_searchId;
     setState(() {
       _loading = true;
       _error = null;
@@ -634,10 +658,10 @@ class _SearchPageState extends State<SearchPage> {
         upload.id,
         type: _typeValue ?? 'found',
       );
-      if (!mounted) return;
+      if (!mounted || request != _searchId) return;
       if (list == null) {
         setState(() => _loading = false);
-        widget.state.showToast(
+        widget.state.showError(
           'Layanan AI belum tersedia. Coba pencarian kata kunci.',
         );
         return;
@@ -648,13 +672,13 @@ class _SearchPageState extends State<SearchPage> {
         _controller.text = 'foto referensi';
       });
     } on ApiException catch (err) {
-      if (!mounted) return;
+      if (!mounted || request != _searchId) return;
       setState(() {
         _loading = false;
         _error = err.message;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || request != _searchId) return;
       setState(() {
         _loading = false;
         _error = 'Gagal menganalisis foto. Coba lagi.';
@@ -1547,7 +1571,7 @@ class _MyReportsState extends State<MyReports> {
         await widget.state.cancelReport(report.id);
         widget.state.showToast('Laporan dibatalkan.');
       } on ApiException catch (err) {
-        widget.state.showToast(err.message);
+        widget.state.showError(err.message);
       }
     }
   }
@@ -1654,7 +1678,9 @@ class ReportChoice extends StatelessWidget {
 }
 
 class ReportForm extends StatefulWidget {
-  const ReportForm({super.key, required this.state, required this.type});
+  const ReportForm({super.key, required this.state, required this.type, this.pickPhoto});
+
+  final Future<XFile?> Function(ImageSource source)? pickPhoto;
 
   final AppState state;
   final ReportType type;
@@ -1712,18 +1738,22 @@ class _ReportFormState extends State<ReportForm> {
   void _validate() {
     final errors = <String>{};
     if (_step == 1) {
-      if (_name.text.trim().isEmpty) errors.add('name');
+      if (_name.text.trim().length < 2) errors.add('name');
       if (_categoryId == null) errors.add('category');
       if (_colorCode == null) errors.add('color');
       if (_colorCode == 'lainnya' && _colorOther.text.trim().isEmpty) {
         errors.add('color');
       }
       if (_isFound && _photoUploadId == null) errors.add('photo');
+      if (_isFound && _conditionCode == null) errors.add('condition');
     } else if (_step == 2) {
       if (_locationId == null) errors.add('location');
       if (_occurredDate == null) errors.add('date');
       if (_occurredTime == null) errors.add('time');
       if (_description.text.trim().length < 10) errors.add('description');
+      if (_isFound && _characteristic.text.trim().isEmpty) {
+        errors.add('ciriKhusus');
+      }
     }
     setState(
       () => _errors
@@ -1762,10 +1792,11 @@ class _ReportFormState extends State<ReportForm> {
     if (!mounted || source == null) return;
     final XFile? picked;
     try {
-      picked = await ImagePicker().pickImage(source: source, maxWidth: 1600);
+      picked = await (widget.pickPhoto?.call(source) ??
+          ImagePicker().pickImage(source: source, maxWidth: 1600));
     } catch (_) {
       if (mounted) {
-        widget.state.showToast(
+        widget.state.showError(
           source == ImageSource.camera
               ? 'Kamera tidak dapat dibuka. Periksa izin kamera atau pilih dari galeri.'
               : 'Galeri tidak dapat dibuka. Periksa izin akses foto.',
@@ -1788,7 +1819,14 @@ class _ReportFormState extends State<ReportForm> {
         _photoUploadId = upload.id;
         _errors.remove('photo');
       });
-      final suggestions = await widget.state.autofillPhoto(upload.id);
+      Map<String, dynamic>? result;
+      try {
+        result = await widget.state.autofillPhoto(upload.id);
+      } on ApiException catch (err) {
+        if (err.isUnauthorized) return;
+        // Foto sudah tersimpan; kegagalan AI tidak membatalkan unggahan.
+      }
+      final suggestions = result;
       final colorCode = suggestions?['colorCode']?.toString() ??
           await suggestPhotoColor(bytes);
       if (!mounted) return;
@@ -1822,14 +1860,14 @@ class _ReportFormState extends State<ReportForm> {
           }
         });
       } else {
-        widget.state.showToast(
+        widget.state.showError(
           'Foto terunggah. Layanan AI tidak tersedia; lengkapi detail manual.',
         );
       }
     } on ApiException catch (err) {
-      if (mounted) widget.state.showToast(err.message);
+      if (mounted) widget.state.showError(err.message);
     } catch (_) {
-      if (mounted) widget.state.showToast('Gagal mengunggah foto.');
+      if (mounted) widget.state.showError('Gagal mengunggah foto. Coba pilih ulang foto.');
     } finally {
       if (mounted) setState(() => _analyzing = false);
     }
@@ -1845,7 +1883,10 @@ class _ReportFormState extends State<ReportForm> {
       _validate();
       return;
     }
-    setState(() => _submitting = true);
+    setState(() {
+      _submitError = null;
+      _submitting = true;
+    });
     try {
       final date =
           '${_occurredDate!.year.toString().padLeft(4, '0')}-${_occurredDate!.month.toString().padLeft(2, '0')}-${_occurredDate!.day.toString().padLeft(2, '0')}';
@@ -1870,13 +1911,20 @@ class _ReportFormState extends State<ReportForm> {
       if (!mounted) return;
       widget.state.go('report-success');
     } on ApiException catch (err) {
-      if (mounted) widget.state.showToast(err.message);
+      if (!mounted) return;
+      setState(() {
+        _submitError = err.statusCode == 408 || err.statusCode == 0
+            ? 'Pengiriman belum terkonfirmasi. Periksa Laporan Saya sebelum mengirim ulang.'
+            : err.message;
+      });
     } catch (_) {
-      if (mounted) widget.state.showToast('Gagal mengirim laporan.');
+      if (mounted) setState(() => _submitError = 'Periksa Laporan Saya sebelum mengirim ulang.');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
+
+  String? _submitError;
 
   @override
   Widget build(BuildContext context) {
@@ -1889,13 +1937,18 @@ class _ReportFormState extends State<ReportForm> {
             title: _isFound ? 'Lapor barang temuan' : 'Lapor barang hilang',
             back: true,
             onBack: _step > 1
-                ? () => setState(() => _step--)
+                ? () => setState(() {
+                    _submitError = null;
+                    _errors.clear();
+                    _step--;
+                  })
                 : widget.state.back,
           ),
           Stepper(step: _step),
           if (_step == 1) _stepOne(),
           if (_step == 2) _stepTwo(),
           if (_step == 3) _stepThree(),
+          if (_submitError != null) InlineError(_submitError!),
           const SizedBox(height: 24),
           TButton(
             onTap: _submitting || _analyzing
@@ -2006,15 +2059,9 @@ class _ReportFormState extends State<ReportForm> {
                       children: [
                         const TIcon('camera', size: 34, color: AppColors.blue),
                         const SizedBox(height: 6),
-                        Text(
-                          _isFound
-                              ? 'Foto barang ditemukan (wajib)'
-                              : 'Tambahkan foto (opsional)',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
+                        FieldLabel(
+                          _isFound ? 'Foto barang ditemukan' : 'Tambahkan foto (opsional)',
+                          isRequired: _isFound,
                         ),
                         const SizedBox(height: 4),
                         const Text(
@@ -2062,15 +2109,19 @@ class _ReportFormState extends State<ReportForm> {
         const SizedBox(height: 16),
         TField(
           label: 'Nama barang',
+          isRequired: true,
+          errorText: 'Nama barang minimal 2 karakter.',
           error: _errors.contains('name'),
           child: TextField(
             controller: _name,
+            maxLength: 120,
             decoration: tInputDecoration(hint: 'Contoh: AirPods Pro'),
           ),
         ),
         const SizedBox(height: 16),
         TField(
           label: 'Kategori',
+          isRequired: true,
           error: _errors.contains('category'),
           child: _dropdown(
             _category,
@@ -2087,6 +2138,7 @@ class _ReportFormState extends State<ReportForm> {
         const SizedBox(height: 16),
         TField(
           label: 'Warna dominan',
+          isRequired: true,
           error: _errors.contains('color'),
           child: _dropdown(
             _color,
@@ -2104,9 +2156,11 @@ class _ReportFormState extends State<ReportForm> {
           const SizedBox(height: 12),
           TField(
             label: 'Sebutkan warna',
+            isRequired: true,
             error: _errors.contains('color'),
             child: TextField(
               controller: _colorOther,
+              maxLength: 40,
               decoration: tInputDecoration(hint: 'Contoh: hijau tosca'),
             ),
           ),
@@ -2115,6 +2169,9 @@ class _ReportFormState extends State<ReportForm> {
           const SizedBox(height: 16),
           TField(
             label: 'Kondisi barang',
+            isRequired: true,
+            error: _errors.contains('condition'),
+            errorText: 'Pilih kondisi barang temuan.',
             child: _dropdown(
               _condition,
               [for (final c in widget.state.meta.conditions) c.label],
@@ -2123,7 +2180,10 @@ class _ReportFormState extends State<ReportForm> {
                 final match = widget.state.meta.conditions
                     .where((c) => c.label == value)
                     .firstOrNull;
-                setState(() => _conditionCode = match?.code);
+                setState(() {
+                  _conditionCode = match?.code;
+                  if (match != null) _errors.remove('condition');
+                });
               },
             ),
           ),
@@ -2142,6 +2202,7 @@ class _ReportFormState extends State<ReportForm> {
       children: [
         TField(
           label: _isFound ? 'Lokasi ditemukan' : 'Lokasi kehilangan',
+          isRequired: true,
           error: _errors.contains('location'),
           child: _dropdown(
             _location,
@@ -2161,6 +2222,7 @@ class _ReportFormState extends State<ReportForm> {
             Expanded(
               child: TField(
                 label: 'Tanggal',
+                isRequired: true,
                 error: _errors.contains('date'),
                 child: _dateField(),
               ),
@@ -2169,6 +2231,7 @@ class _ReportFormState extends State<ReportForm> {
             Expanded(
               child: TField(
                 label: 'Waktu',
+                isRequired: true,
                 error: _errors.contains('time'),
                 child: _timeField(),
               ),
@@ -2178,9 +2241,12 @@ class _ReportFormState extends State<ReportForm> {
         const SizedBox(height: 16),
         TField(
           label: 'Deskripsi detail',
+          isRequired: true,
+          errorText: 'Deskripsi minimal 10 karakter.',
           error: _errors.contains('description'),
           child: TextField(
             controller: _description,
+            maxLength: 2000,
             maxLines: 4,
             decoration: tInputDecoration(
               hint: 'Jelaskan bentuk, merek, dan kondisi barang...',
@@ -2190,8 +2256,17 @@ class _ReportFormState extends State<ReportForm> {
         const SizedBox(height: 16),
         TField(
           label: 'Ciri khusus untuk verifikasi',
+          isRequired: _isFound,
+          error: _errors.contains('ciriKhusus'),
+          errorText: 'Ciri khusus barang temuan wajib diisi.',
           child: TextField(
             controller: _characteristic,
+            maxLength: 1000,
+            onChanged: (value) {
+              if (_errors.contains('ciriKhusus') && value.trim().isNotEmpty) {
+                setState(() => _errors.remove('ciriKhusus'));
+              }
+            },
             maxLines: 3,
             decoration: tInputDecoration(
               hint: 'Informasi ini tidak ditampilkan secara publik.',
@@ -2344,12 +2419,12 @@ class _ReportFormState extends State<ReportForm> {
   Widget _dateField() {
     return Tap(
       onTap: () async {
-        final now = DateTime.now();
+        final now = DateTime.now().toUtc().add(const Duration(hours: 7));
         final picked = await showDatePicker(
           context: context,
-          initialDate: now,
+          initialDate: _occurredDate ?? now,
           firstDate: DateTime(now.year - 2),
-          lastDate: DateTime(now.year + 1),
+          lastDate: now,
         );
         if (picked != null) {
           setState(() {
@@ -2451,8 +2526,10 @@ class _ItemDetailState extends State<ItemDetail> {
         _report = fresh;
         _matches = fresh.isMine ? widget.state.loadReportMatches(fresh) : null;
       });
-    } on ApiException {
-      // Tetap tampilkan data awal.
+    } on ApiException catch (err) {
+      if (mounted && !err.isUnauthorized) {
+        widget.state.showError('Detail belum diperbarui. ${err.message}');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -2841,7 +2918,7 @@ class _ItemDetailState extends State<ItemDetail> {
         if (!mounted) return;
         if (!seeker && options.isEmpty) {
           state.go('report-found');
-          state.showToast('Buat laporan temuan sebelum menghubungi pelapor.');
+          state.showError('Buat laporan temuan sebelum menghubungi pelapor.');
           return;
         }
         if (options.isNotEmpty) {
@@ -2876,7 +2953,7 @@ class _ItemDetailState extends State<ItemDetail> {
       }
       await state.contactReporter(_report.id, relatedReportId: relatedId);
     } on ApiException catch (err) {
-      if (mounted) widget.state.showToast(err.message);
+      if (mounted) widget.state.showError(err.message);
     } finally {
       if (mounted) setState(() => _contacting = false);
     }
@@ -2889,21 +2966,19 @@ class _ItemDetailState extends State<ItemDetail> {
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.bg,
         title: const Text('Laporkan informasi'),
-        content: TextField(
-          controller: reason,
-          maxLines: 3,
-          decoration: tInputDecoration(
-            hint: 'Jelaskan informasi yang mencurigakan...',
-          ),
-        ),
+        scrollable: true,
+        content: ReasonField(reason, minimum: 10, maximum: 1000),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Batal'),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Kirim'),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: reason,
+            builder: (context, value, _) => TextButton(
+              onPressed: value.text.trim().length < 10 ? null : () => Navigator.pop(context, true),
+              child: const Text('Kirim'),
+            ),
           ),
         ],
       ),
@@ -2912,7 +2987,7 @@ class _ItemDetailState extends State<ItemDetail> {
       try {
         await widget.state.flagReport(_report.id, reason.text.trim());
       } on ApiException catch (err) {
-        widget.state.showToast(err.message);
+        widget.state.showError(err.message);
       }
     }
     reason.dispose();
@@ -3727,10 +3802,10 @@ class _NotificationSettingsState extends State<_NotificationSettings> {
       if (mounted) setState(() => _preferences = _readPreferences());
     } on ApiException catch (err) {
       if (mounted) setState(() => _preferences = previous);
-      widget.state.showToast(err.message);
+      widget.state.showError(err.message);
     } catch (_) {
       if (mounted) setState(() => _preferences = previous);
-      widget.state.showToast('Pengaturan notifikasi gagal disimpan.');
+      widget.state.showError('Pengaturan notifikasi gagal disimpan.');
     }
   }
 

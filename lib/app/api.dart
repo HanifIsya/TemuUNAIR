@@ -12,11 +12,72 @@ const String kApiBaseUrl = String.fromEnvironment(
 );
 
 class ApiException implements Exception {
-  ApiException(this.statusCode, this.message, [this.details]);
+  ApiException(this.statusCode, this._message, [this.details]);
 
   final int statusCode;
-  final String message;
+  final String _message;
   final Object? details;
+
+  String get message {
+    if (statusCode == 413) {
+      return 'File terlalu besar. Pilih foto berukuran lebih kecil.';
+    }
+    if (statusCode == 429) {
+      return 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.';
+    }
+    if (statusCode >= 500 && _message.startsWith('Permintaan gagal')) {
+      return 'Server sedang bermasalah. Coba lagi nanti.';
+    }
+    final data = details;
+    final issues = data is Map ? data['issues'] : null;
+    if (statusCode != 422 || issues is! List) return _message;
+    final messages = <String>{};
+    for (final issue in issues.whereType<Map>()) {
+      final text = issue['message'];
+      if (text is! String || text.trim().isEmpty) continue;
+      final label = _fields[issue['path']];
+      if (text.startsWith('Too ') ||
+          text.startsWith('Invalid ') ||
+          text.startsWith('Unrecognized ') ||
+          text.startsWith('Required')) {
+        messages.add(
+          label == null
+              ? 'Periksa kembali isian formulir.'
+              : '$label tidak valid. Periksa kembali isian.',
+        );
+      } else {
+        messages.add(text);
+      }
+      if (messages.length == 2) break;
+    }
+    return messages.isEmpty ? _message : messages.join('\n');
+  }
+
+  static const _fields = {
+    'name': 'Nama barang',
+    'categoryId': 'Kategori',
+    'colorCode': 'Warna',
+    'colorOther': 'Warna lainnya',
+    'locationId': 'Lokasi',
+    'description': 'Deskripsi',
+    'condition': 'Kondisi barang',
+    'ciriKhusus': 'Ciri khusus',
+    'imageUploadId': 'Foto',
+    'reporterNimNip': 'NIM/NIP pelapor',
+    'storage.storageCode': 'Kode rak',
+    'adminNotes': 'Catatan admin',
+    'email': 'Email',
+    'phone': 'Nomor telepon',
+    'note': 'Catatan',
+    'reason': 'Alasan',
+    'meetingLocationId': 'Lokasi pertemuan',
+    'qrPayload': 'Kode QR',
+    'minScore': 'Ambang kecocokan',
+    'rating': 'Rating',
+    'nimNip': 'NIM/NIP',
+    'password': 'Kata sandi',
+    'q': 'Kata pencarian',
+  };
 
   bool get isUnauthorized => statusCode == 401;
 
@@ -150,8 +211,11 @@ class ApiClient {
         408,
         'Server tidak merespons. Periksa koneksi lalu coba lagi.',
       );
-    } on http.ClientException catch (err) {
-      throw ApiException(0, 'Tidak dapat menghubungi server (${err.message}).');
+    } on http.ClientException {
+      throw ApiException(
+        0,
+        'Unggahan terputus. Periksa koneksi dan pilih ulang foto.',
+      );
     }
   }
 
@@ -163,8 +227,11 @@ class ApiClient {
         408,
         'Server tidak merespons. Periksa koneksi lalu coba lagi.',
       );
-    } on http.ClientException catch (err) {
-      throw ApiException(0, 'Tidak dapat menghubungi server (${err.message}).');
+    } on http.ClientException {
+      throw ApiException(
+        0,
+        'Tidak dapat terhubung ke server. Periksa koneksi internet.',
+      );
     }
   }
 

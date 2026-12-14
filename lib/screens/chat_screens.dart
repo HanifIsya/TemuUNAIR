@@ -241,6 +241,7 @@ class ChatRoom extends StatefulWidget {
 class _ChatRoomState extends State<ChatRoom> {
   Timer? _poll;
   bool _refreshing = false;
+  bool _refreshFailed = false;
   final _controller = TextEditingController();
   XFile? _attachment;
   Uint8List? _attachmentBytes;
@@ -319,7 +320,7 @@ class _ChatRoomState extends State<ChatRoom> {
         _attachmentBytes = bytes;
       });
     } catch (_) {
-      widget.state.showToast('Foto tidak dapat dibuka. Coba pilih foto lain.');
+      widget.state.showError('Foto tidak dapat dibuka. Coba pilih foto lain.');
     }
   }
 
@@ -344,9 +345,12 @@ class _ChatRoomState extends State<ChatRoom> {
           list.last.id,
         );
       }
-      if (mounted) setState(() {});
-    } on ApiException {
-      // Keep the displayed history while the connection recovers.
+      if (mounted) setState(() => _refreshFailed = false);
+    } on ApiException catch (err) {
+      if (mounted && !_refreshFailed && !err.isUnauthorized) {
+        _refreshFailed = true;
+        widget.state.showError('Chat belum diperbarui. Aplikasi akan mencoba lagi otomatis.');
+      }
     } finally {
       _refreshing = false;
     }
@@ -364,7 +368,14 @@ class _ChatRoomState extends State<ChatRoom> {
     final text = _controller.text.trim();
     final attachment = _attachment;
     final bytes = _attachmentBytes;
-    if (text.isEmpty && (attachment == null || bytes == null)) return;
+    if (text.isEmpty && (attachment == null || bytes == null)) {
+      widget.state.showError('Tulis pesan atau pilih foto sebelum mengirim.');
+      return;
+    }
+    if (text.length > 2000) {
+      widget.state.showError('Pesan maksimal 2000 karakter.');
+      return;
+    }
     setState(() => _sending = true);
     try {
       int? uploadId;
@@ -381,6 +392,7 @@ class _ChatRoomState extends State<ChatRoom> {
         text,
         attachmentUploadId: uploadId,
       );
+      if (!mounted) return;
       _controller.clear();
       if (mounted) {
         setState(() {
@@ -389,9 +401,9 @@ class _ChatRoomState extends State<ChatRoom> {
         });
       }
     } on ApiException catch (err) {
-      widget.state.showToast(err.message);
+      widget.state.showError(err.message);
     } catch (_) {
-      widget.state.showToast('Pesan gagal dikirim.');
+      widget.state.showError('Pesan gagal dikirim.');
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -881,7 +893,7 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
   int? _locationId;
   String? _dateIso;
   String? _timeValue;
-  bool _error = false;
+  String? _error;
   bool _submitting = false;
   final _note = TextEditingController();
 
@@ -892,15 +904,20 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
   }
 
   Future<void> _submit() async {
-    if (_dateIso == null ||
-        _timeValue == null ||
-        _locationId == null ||
-        widget.state.activeConversationId == null) {
-      setState(() => _error = true);
+    if (_dateIso == null || _timeValue == null || _locationId == null) {
+      setState(() => _error = 'Pilih tanggal, waktu, dan lokasi pertemuan.');
+      return;
+    }
+    if (widget.state.activeConversationId == null) {
+      setState(() => _error = 'Buka kembali percakapan untuk membuat jadwal.');
+      return;
+    }
+    if (!DateTime.parse('${_dateIso}T$_timeValue:00+07:00').isAfter(DateTime.now())) {
+      setState(() => _error = 'Pilih jadwal yang belum lewat (WIB).');
       return;
     }
     setState(() {
-      _error = false;
+      _error = null;
       _submitting = true;
     });
     try {
@@ -915,9 +932,9 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
       if (!mounted) return;
       widget.state.go('appointment-confirm');
     } on ApiException catch (err) {
-      widget.state.showToast(err.message);
+      if (mounted) setState(() => _error = err.message);
     } catch (_) {
-      widget.state.showToast('Gagal mengajukan jadwal.');
+      if (mounted) setState(() => _error = 'Gagal mengajukan jadwal.');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -977,6 +994,8 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
               Expanded(
                 child: TField(
                   label: 'Tanggal',
+                  isRequired: true,
+                  error: _error != null && _dateIso == null,
                   child: _picker(_date.isEmpty ? 'Pilih tanggal' : _date, () async {
                     final picked = await showDatePicker(
                       context: context,
@@ -997,7 +1016,9 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
               const SizedBox(width: 10),
               Expanded(
                 child: TField(
-                  label: 'Waktu',
+                  label: 'Waktu (WIB)',
+                  isRequired: true,
+                  error: _error != null && _timeValue == null,
                   child: _picker(_time.isEmpty ? 'Pilih waktu' : _time, () async {
                     final picked = await showTimePicker(
                       context: context,
@@ -1019,6 +1040,8 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
           const SizedBox(height: 16),
           TField(
             label: 'Lokasi',
+            isRequired: true,
+            error: _error != null && _locationId == null,
             child: _dropdown(
               _location,
               [
@@ -1051,6 +1074,7 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
           TField(
             label: 'Catatan (opsional)',
             child: TextField(
+              maxLength: 500,
               controller: _note,
               maxLines: 3,
               decoration: tInputDecoration(
@@ -1058,9 +1082,9 @@ class _AppointmentFlowState extends State<AppointmentFlow> {
               ),
             ),
           ),
-          if (_error) ...[
+          if (_error != null) ...[
             const SizedBox(height: 14),
-            const InlineError('Pilih tanggal, waktu, dan lokasi pertemuan.'),
+            InlineError(_error!),
           ],
           const InfoNote(
             text: 'Penyelesaian hanya dapat dilakukan setelah QR diverifikasi.',
@@ -1181,7 +1205,7 @@ class _AppointmentConfirmState extends State<AppointmentConfirm> {
           : await state.rejectHandover(handover.id);
       state.showToast(accept ? 'Jadwal disetujui.' : 'Jadwal dibatalkan.');
     } on ApiException catch (err) {
-      state.showToast(err.message);
+      state.showError(err.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1310,7 +1334,7 @@ class _AppointmentConfirmState extends State<AppointmentConfirm> {
                   'Status diperbarui: ${state.activeHandover!.statusLabel}',
                 );
               } on ApiException catch (err) {
-                state.showToast(err.message);
+                state.showError(err.message);
               }
             },
           ),
@@ -1621,7 +1645,14 @@ class _ScannerScreenState extends State<ScannerScreen> {
             ),
             const SizedBox(height: 10),
             TButton(
-              onTap: _processing ? null : () => _handle(_manual.text),
+              onTap: _processing ? null : () {
+                if (_manual.text.trim().isEmpty) {
+                  setState(() => _error = 'Tempelkan kode QR atau pindai dengan kamera.');
+                  return;
+                }
+                _lastPayload = null;
+                _handle(_manual.text);
+              },
               disabled: _processing,
               child: Text(
                 _processing ? 'Memverifikasi…' : 'Verifikasi kode',
@@ -1763,7 +1794,7 @@ class _HandoverCompleteState extends State<HandoverComplete> {
                         );
                         if (mounted) setState(() => _sent = true);
                       } on ApiException catch (err) {
-                        widget.state.showToast(err.message);
+                        widget.state.showError(err.message);
                       } finally {
                         if (mounted) setState(() => _sending = false);
                       }

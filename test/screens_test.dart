@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:isit/app/app_state.dart';
@@ -11,6 +12,7 @@ import 'package:isit/app/api.dart';
 import 'package:isit/app/models.dart';
 import 'package:isit/app/photo_color.dart';
 import 'package:isit/screens/admin_screens.dart';
+import 'package:isit/screens/claims_screens.dart';
 import 'package:isit/main.dart';
 import 'package:isit/screens/chat_screens.dart';
 import 'package:isit/screens/user_screens.dart';
@@ -18,6 +20,151 @@ import 'package:isit/screens/user_screens.dart';
 import 'test_api.dart';
 
 void main() {
+  testWidgets('temuan UNO: kondisi dan ciri khusus wajib sebelum tinjau', (
+    tester,
+  ) async {
+    final submissions = <Map<String, dynamic>>[];
+    final state =
+        AppState(
+            api: ApiClient(
+              client: MockClient((req) async {
+                if (req.url.path.endsWith('/uploads')) {
+                  return http.Response('{"data":{"id":1}}', 201);
+                }
+                if (req.url.path.endsWith('/reports')) {
+                  submissions.add(jsonDecode(req.body));
+                  return http.Response(
+                    '{"error":"Data yang dikirim tidak valid.","details":{"issues":[{"path":"locationId","message":"Lokasi tidak ditemukan."}]}}',
+                    422,
+                  );
+                }
+                expect(req.url.path, endsWith('/ai/autofill'));
+                return http.Response(
+                  '{"data":{"available":true,"suggestions":{"name":"Uno Standar","categoryId":1,"colorCode":"merah"}}}',
+                  200,
+                );
+              }),
+            ),
+          )
+          ..meta = AppMeta.fromJson({
+            'categories': [
+              {'id': 1, 'name': 'Lainnya'},
+            ],
+            'colors': [
+              {'code': 'merah', 'label': 'Merah'},
+            ],
+            'conditions': [
+              {'code': 'rusak_ringan', 'label': 'Rusak ringan'},
+            ],
+            'locations': [
+              {'id': 38, 'name': 'FST UNAIR'},
+            ],
+          });
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReportForm(
+            state: state,
+            type: ReportType.found,
+            pickPhoto: (_) async => XFile.fromData(
+              base64Decode(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFAAH/MI9HOwAAAABJRU5ErkJggg==',
+              ),
+              name: 'uno.png',
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      final item = find.text(label).last;
+      await tester.ensureVisible(item);
+      await tester.pumpAndSettle();
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Ambil foto atau pilih dari galeri');
+    await tap('Pilih dari galeri');
+    await tap('Lanjutkan');
+    expect(find.text('Pilih kondisi barang temuan.'), findsOneWidget);
+    await tester.tap(find.byType(DropdownButton<String>).last);
+    await tester.pumpAndSettle();
+    await tap('Rusak ringan');
+    await tap('Lanjutkan');
+    expect(
+      find.text('Ciri khusus untuk verifikasi, wajib diisi'),
+      findsOneWidget,
+    );
+    final location = find.byType(DropdownButton<String>);
+    await tester.ensureVisible(location);
+    await tester.tap(location);
+    await tester.pumpAndSettle();
+    await tap('FST UNAIR');
+    await tap('Pilih tanggal');
+    await tap('OK');
+    await tap('Pilih waktu');
+    await tap('OK');
+    await tester.enterText(find.byType(TextField).first, 'Kartu UNO merah');
+    await tester.enterText(find.byType(TextField).last, '   ');
+    await tap('Lanjutkan');
+    expect(find.text('Ciri khusus barang temuan wajib diisi.'), findsOneWidget);
+    expect(find.text('Kirim laporan'), findsNothing);
+    expect(submissions, isEmpty);
+    await tester.enterText(find.byType(TextField).last, 'Stiker belakang');
+    await tester.pump();
+    expect(find.text('Ciri khusus barang temuan wajib diisi.'), findsNothing);
+    await tap('Lanjutkan');
+    await tap('Kirim laporan');
+    expect(submissions.single['ciriKhusus'], 'Stiker belakang');
+    expect(submissions.single['condition'], 'rusak_ringan');
+    expect(find.text('Lokasi tidak ditemukan.'), findsOneWidget);
+  });
+
+  testWidgets('gagal memuat transaksi tidak dianggap riwayat kosong', (
+    tester,
+  ) async {
+    var attempts = 0;
+    final state = AppState(
+      api: ApiClient(
+        client: MockClient((req) async {
+          return ++attempts == 1
+              ? http.Response('', 503)
+              : http.Response('{"data":[]}', 200);
+        }),
+      ),
+    );
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: HandoversScreen(state: state)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Belum ada serah terima'), findsNothing);
+    await tester.tap(find.text('Coba lagi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Belum ada serah terima'), findsOneWidget);
+  });
+
+  testWidgets('admin mendapat rincian isian temuan yang belum lengkap', (
+    tester,
+  ) async {
+    final state = AppState(api: ApiClient(client: createTestApiClient()));
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: AdminCreateReport(state: state)),
+      ),
+    );
+    await tester.ensureVisible(find.text('Simpan laporan'));
+    await tester.tap(find.text('Simpan laporan'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ciri khusus, kondisi barang'), findsOneWidget);
+    expect(find.text('Kondisi barang, wajib diisi'), findsOneWidget);
+  });
+
   for (final path
       in (Platform.environment['KEY_PHOTOS'] ?? '')
           .split(';')

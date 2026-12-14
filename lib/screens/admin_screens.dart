@@ -869,7 +869,7 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
   int? _photoUploadId;
   bool _uploading = false;
   bool _saving = false;
-  bool _error = false;
+  String? _formError;
   final _name = TextEditingController();
   final _colorOther = TextEditingController();
   final _description = TextEditingController();
@@ -901,11 +901,14 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
   }
 
   Future<void> _pickPhoto() async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-    );
-    if (picked == null) return;
+    final XFile? picked;
+    try {
+      picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600);
+    } catch (_) {
+      if (mounted) widget.state.showError('Galeri tidak dapat dibuka. Periksa izin akses foto.');
+      return;
+    }
+    if (!mounted || picked == null) return;
     setState(() => _uploading = true);
     try {
       final bytes = await picked.readAsBytes();
@@ -924,34 +927,35 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
         }
       });
     } on ApiException catch (err) {
-      if (mounted) widget.state.showToast(err.message);
+      if (mounted) widget.state.showError(err.message);
     } catch (_) {
-      if (mounted) widget.state.showToast('Gagal mengunggah foto.');
+      if (mounted) widget.state.showError('Gagal mengunggah foto.');
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
   }
 
   Future<void> _save() async {
-    final valid =
-        _photoUploadId != null &&
-        _name.text.trim().isNotEmpty &&
-        _categoryId != null &&
-        _colorCode != null &&
-        (_colorCode != 'lainnya' || _colorOther.text.trim().isNotEmpty) &&
-        _locationId != null &&
-        _occurredDate != null &&
-        _occurredTime != null &&
-        _description.text.trim().length >= 10 &&
-        (!_physical || _storageLocationId != null) &&
-        (_physical || _reporterNim.text.trim().isNotEmpty) &&
-        (_type == 'lost' || _characteristics.text.trim().isNotEmpty);
-    if (!valid) {
-      setState(() => _error = true);
+    final missing = [
+      if (!_physical && _reporterNim.text.trim().length < 6) 'NIM/NIP (minimal 6 karakter)',
+      if (_photoUploadId == null) 'foto',
+      if (_name.text.trim().length < 2) 'nama barang (minimal 2 karakter)',
+      if (_categoryId == null) 'kategori',
+      if (_colorCode == null || (_colorCode == 'lainnya' && _colorOther.text.trim().isEmpty)) 'warna',
+      if (_locationId == null) 'lokasi',
+      if (_occurredDate == null) 'tanggal',
+      if (_occurredTime == null) 'waktu',
+      if (_description.text.trim().length < 10) 'deskripsi (minimal 10 karakter)',
+      if (_type == 'found' && _characteristics.text.trim().isEmpty) 'ciri khusus',
+      if (_type == 'found' && _conditionCode == null) 'kondisi barang',
+      if (_physical && _storageLocationId == null) 'lokasi penyimpanan',
+    ];
+    if (missing.isNotEmpty) {
+      setState(() => _formError = 'Lengkapi: ${missing.join(', ')}.');
       return;
     }
     setState(() {
-      _error = false;
+      _formError = null;
       _saving = true;
     });
     try {
@@ -993,11 +997,10 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
       });
       if (!mounted) return;
       widget.state.back();
-      widget.state.showToast('Laporan admin berhasil dibuat.');
     } on ApiException catch (err) {
-      if (mounted) widget.state.showToast(err.message);
+      if (mounted) setState(() => _formError = err.message);
     } catch (_) {
-      if (mounted) widget.state.showToast('Gagal menyimpan laporan.');
+      if (mounted) setState(() => _formError = 'Periksa daftar laporan sebelum mengirim ulang.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1052,6 +1055,7 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
       const SizedBox(height: 18),
       TField(
         label: 'Jenis laporan',
+        isRequired: true,
         child: Segmented(
           options: const ['Barang Hilang', 'Barang Ditemukan'],
           value: _type == 'lost' ? 'Barang Hilang' : 'Barang Ditemukan',
@@ -1064,6 +1068,7 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
       const SizedBox(height: 16),
       TField(
         label: 'Sumber laporan',
+        isRequired: true,
         child: _dropdown(
           _source,
           const ['user', 'deposit'],
@@ -1081,6 +1086,7 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
         const SizedBox(height: 16),
         TField(
           label: 'NIM/NIP pelapor',
+          isRequired: true,
           child: TextField(
             controller: _reporterNim,
             keyboardType: TextInputType.number,
@@ -1109,16 +1115,7 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
                       else
                         const TIcon('camera', size: 32, color: AppColors.blue),
                       const SizedBox(height: 6),
-                      Text(
-                        _photoBytes == null
-                            ? 'Unggah foto barang'
-                            : 'Ganti foto',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
-                        ),
-                      ),
+                      const FieldLabel('Unggah foto barang', isRequired: true),
                       const SizedBox(height: 4),
                       const Text(
                         'Ambil dari galeri',
@@ -1132,6 +1129,7 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
       const SizedBox(height: 16),
       TField(
         label: 'Nama barang',
+        isRequired: true,
         child: TextField(
           controller: _name,
           decoration: tInputDecoration(hint: 'Contoh: Tas Ransel Navy'),
@@ -1143,6 +1141,7 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
           Expanded(
             child: TField(
               label: 'Kategori',
+              isRequired: true,
               child: _dropdown(
                 _categoryId?.toString() ?? '',
                 [for (final c in meta.categories) c.id.toString()],
@@ -1159,6 +1158,7 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
           Expanded(
             child: TField(
               label: 'Warna dominan',
+              isRequired: true,
               child: _dropdown(
                 _colorCode ?? '',
                 [for (final c in meta.colors) c.code],
@@ -1175,6 +1175,7 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
         const SizedBox(height: 12),
         TField(
           label: 'Sebutkan warna',
+          isRequired: true,
           child: TextField(
             controller: _colorOther,
             decoration: tInputDecoration(hint: 'Contoh: hijau tosca'),
@@ -1184,6 +1185,7 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
       const SizedBox(height: 16),
       TField(
         label: 'Lokasi hilang / ditemukan',
+        isRequired: true,
         child: _dropdown(
           _locationId?.toString() ?? '',
           [for (final l in meta.locations) l.id.toString()],
@@ -1200,17 +1202,18 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
       Row(
         children: [
           Expanded(
-            child: TField(label: 'Tanggal', child: _dateField()),
+            child: TField(label: 'Tanggal', isRequired: true, child: _dateField()),
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: TField(label: 'Waktu', child: _timeField()),
+            child: TField(label: 'Waktu', isRequired: true, child: _timeField()),
           ),
         ],
       ),
       const SizedBox(height: 16),
       TField(
         label: 'Deskripsi',
+        isRequired: true,
         child: TextField(
           controller: _description,
           maxLines: 3,
@@ -1220,12 +1223,26 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
       const SizedBox(height: 16),
       TField(
         label: 'Ciri-ciri khusus',
+        isRequired: _type == 'found',
         child: TextField(
           controller: _characteristics,
           maxLines: 2,
           decoration: tInputDecoration(hint: 'Ciri untuk verifikasi...'),
         ),
       ),
+      if (_type == 'found') ...[
+        const SizedBox(height: 16),
+        TField(
+          label: 'Kondisi barang',
+          isRequired: true,
+          child: _dropdown(
+            _conditionCode ?? '',
+            [for (final c in meta.conditions) c.code],
+            labels: {for (final c in meta.conditions) c.code: c.label},
+            onChanged: (v) => setState(() => _conditionCode = v),
+          ),
+        ),
+      ],
       const SizedBox(height: 16),
       TField(
         label: 'Catatan admin',
@@ -1251,6 +1268,7 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
               const SizedBox(height: 14),
               TField(
                 label: 'Lokasi penyimpanan',
+                isRequired: true,
                 child: _dropdown(
                   _storageLocationId?.toString() ?? '',
                   [for (final l in storageLocations) l.id.toString()],
@@ -1271,16 +1289,6 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
                 child: TextField(
                   controller: _storage,
                   decoration: tInputDecoration(hint: 'Contoh: Rak B-12'),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TField(
-                label: 'Kondisi barang',
-                child: _dropdown(
-                  _conditionCode ?? '',
-                  [for (final c in meta.conditions) c.code],
-                  labels: {for (final c in meta.conditions) c.code: c.label},
-                  onChanged: (v) => setState(() => _conditionCode = v),
                 ),
               ),
               const SizedBox(height: 14),
@@ -1306,9 +1314,9 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
           ),
         ),
       ],
-      if (_error) ...[
+      if (_formError != null) ...[
         const SizedBox(height: 14),
-        const InlineError('Lengkapi seluruh data wajib sebelum menyimpan.'),
+        InlineError(_formError!),
       ],
       const SizedBox(height: 24),
       TButton(
@@ -1394,11 +1402,12 @@ class _AdminCreateReportState extends State<AdminCreateReport> {
   Widget _dateField() {
     return Tap(
       onTap: () async {
+        final now = DateTime.now().toUtc().add(const Duration(hours: 7));
         final picked = await showDatePicker(
           context: context,
-          initialDate: _occurredDate ?? DateTime.now(),
-          firstDate: DateTime(DateTime.now().year - 2),
-          lastDate: DateTime(DateTime.now().year + 1),
+          initialDate: _occurredDate ?? now,
+          firstDate: DateTime(now.year - 2),
+          lastDate: now,
         );
         if (picked != null) setState(() => _occurredDate = picked);
       },
@@ -1628,7 +1637,7 @@ class AdminReportDetail extends StatelessWidget {
             state.back();
             state.showToast('Laporan diverifikasi.');
           } on ApiException catch (err) {
-            state.showToast(err.message);
+            state.showError(err.message);
           }
         },
         child: const Row(
@@ -1739,11 +1748,13 @@ class AdminReportDetail extends StatelessWidget {
               const SizedBox(height: 14),
               TField(
                 label: 'Alasan penolakan',
+                isRequired: true,
                 child: TextField(
                   controller: reason,
+                  maxLength: 500,
                   maxLines: 3,
                   decoration: tInputDecoration(
-                    hint: 'Tuliskan alasan yang jelas...',
+                    hint: 'Alasan minimal 5 karakter...',
                   ),
                 ),
               ),
@@ -1754,7 +1765,7 @@ class AdminReportDetail extends StatelessWidget {
                   return TButton(
                     kind: 'danger',
                     label: 'Tolak laporan',
-                    disabled: value.text.trim().isEmpty,
+                    disabled: value.text.trim().length < 5,
                     onTap: () => Navigator.of(context).pop(true),
                   );
                 },
@@ -1770,7 +1781,7 @@ class AdminReportDetail extends StatelessWidget {
         state.back();
         state.showToast('Laporan ditolak.');
       } on ApiException catch (err) {
-        state.showToast(err.message);
+        state.showError(err.message);
       }
     }
   }
@@ -1819,11 +1830,13 @@ class _AdminEditReportState extends State<AdminEditReport> {
       AdminHeader(title: 'Edit laporan', back: true, onBack: widget.state.back),
       TField(
         label: 'Nama barang',
+        isRequired: true,
         child: TextField(controller: _name, onChanged: (_) => setState(() {})),
       ),
       const SizedBox(height: 16),
       TField(
         label: 'Status',
+        isRequired: true,
         child: Container(
           height: 50,
           padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -1848,6 +1861,7 @@ class _AdminEditReportState extends State<AdminEditReport> {
       const SizedBox(height: 16),
       TField(
         label: 'Lokasi',
+        isRequired: true,
         child: Container(
           height: 50,
           padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -1873,6 +1887,7 @@ class _AdminEditReportState extends State<AdminEditReport> {
       const SizedBox(height: 16),
       TField(
         label: 'Deskripsi',
+        isRequired: true,
         child: TextField(controller: _description, maxLines: 4),
       ),
       const SizedBox(height: 16),
@@ -1882,8 +1897,12 @@ class _AdminEditReportState extends State<AdminEditReport> {
       ),
       const SizedBox(height: 24),
       TButton(
-        disabled: _name.text.isEmpty || _locationId == null,
         onTap: () async {
+          if (_name.text.trim().length < 2 || _locationId == null ||
+              _description.text.trim().length < 5) {
+            widget.state.showError('Isi nama (minimal 2 karakter), lokasi, dan deskripsi (minimal 5 karakter).');
+            return;
+          }
           try {
             await widget.state.adminUpdateReport(widget.report.id, {
               'name': _name.text.trim(),
@@ -1897,7 +1916,7 @@ class _AdminEditReportState extends State<AdminEditReport> {
             widget.state.back();
             widget.state.showToast('Perubahan laporan disimpan.');
           } on ApiException catch (err) {
-            widget.state.showToast(err.message);
+            widget.state.showError(err.message);
           }
         },
         child: const Row(
@@ -2162,7 +2181,7 @@ class AdminItemDetail extends StatelessWidget {
               await state.updateInventory(item.id, {'status': 'selesai'});
               state.showToast('Barang ditandai selesai.');
             } on ApiException catch (err) {
-              state.showToast(err.message);
+              state.showError(err.message);
             }
           },
           child: const Text(
@@ -2205,7 +2224,7 @@ class AdminItemDetail extends StatelessWidget {
               });
               state.showToast('Barang dinonaktifkan.');
             } on ApiException catch (err) {
-              state.showToast(err.message);
+              state.showError(err.message);
             }
           },
           child: const Text(
@@ -2343,7 +2362,8 @@ class _AdminFormState extends State<AdminForm> {
       AdminHeader(title: widget.title, back: true, onBack: widget.state.back),
       TField(
         label: widget.retrieval ? 'Kode transaksi' : 'Nama barang',
-        error: _error && _primary.text.isEmpty,
+        isRequired: true,
+        error: _error && _primary.text.trim().isEmpty,
         child: TextField(
           controller: _primary,
           decoration: tInputDecoration(hint: 'Masukkan data'),
@@ -2352,7 +2372,8 @@ class _AdminFormState extends State<AdminForm> {
       const SizedBox(height: 16),
       TField(
         label: widget.retrieval ? 'NIM / NIP pengambil' : 'Kategori',
-        error: _error && _secondary.text.isEmpty,
+        isRequired: true,
+        error: _error && _secondary.text.trim().isEmpty,
         child: TextField(
           controller: _secondary,
           decoration: tInputDecoration(hint: 'Masukkan data'),
@@ -2394,7 +2415,7 @@ class _AdminFormState extends State<AdminForm> {
       const SizedBox(height: 24),
       TButton(
         onTap: () {
-          if (_primary.text.isNotEmpty && _secondary.text.isNotEmpty) {
+          if (_primary.text.trim().isNotEmpty && _secondary.text.trim().isNotEmpty) {
             setState(() => _done = true);
           } else {
             setState(() => _error = true);
@@ -2429,7 +2450,9 @@ class _AdminUsersState extends State<AdminUsers> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (widget.state.adminUsers.isEmpty) widget.state.loadAdminUsers();
+      if (mounted && widget.state.adminUsers.isEmpty) {
+        widget.state.loadWithFeedback(widget.state.loadAdminUsers());
+      }
     });
   }
 
@@ -2555,7 +2578,7 @@ class _AdminUserDetailState extends State<AdminUserDetail> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      widget.state.loadAdminUser(widget.userId);
+      if (mounted) widget.state.loadWithFeedback(widget.state.loadAdminUser(widget.userId));
     });
   }
 
@@ -2571,7 +2594,7 @@ class _AdminUserDetailState extends State<AdminUserDetail> {
         active ? 'Akun ditangguhkan.' : 'Akun diaktifkan kembali.',
       );
     } on ApiException catch (err) {
-      widget.state.showToast(err.message);
+      widget.state.showError(err.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -2580,6 +2603,14 @@ class _AdminUserDetailState extends State<AdminUserDetail> {
   @override
   Widget build(BuildContext context) {
     final u = widget.state.adminUserDetail;
+    if (u['id'].toString() != widget.userId.toString()) {
+      return _page([
+        AdminHeader(title: 'Detail pengguna', back: true, onBack: widget.state.back),
+        const Text('Data pengguna belum tersedia.'),
+        TButton(label: 'Muat ulang', onTap: () =>
+            widget.state.loadWithFeedback(widget.state.loadAdminUser(widget.userId))),
+      ]);
+    }
     final counts = (u['counts'] as Map?)?.cast<String, dynamic>() ?? const {};
     final active = u['status'] == 'aktif';
     final activities = (u['recentActivity'] as List?) ?? const [];
@@ -2738,7 +2769,7 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      widget.state.loadAnalytics(period: '30d');
+      if (mounted) widget.state.loadWithFeedback(widget.state.loadAnalytics(period: '30d'));
     });
   }
 
@@ -2804,7 +2835,7 @@ class _AdminAnalyticsState extends State<AdminAnalytics> {
                 child: Tap(
                   onTap: () {
                     setState(() => _range = option);
-                    widget.state.loadAnalytics(period: _period);
+                    widget.state.loadWithFeedback(widget.state.loadAnalytics(period: _period));
                   },
                   child: Container(
                     height: 40,
@@ -3103,14 +3134,22 @@ class _MatchingConfigState extends State<MatchingConfig> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      widget.state.loadMatchConfig();
+      if (mounted) widget.state.loadWithFeedback(widget.state.loadMatchConfig());
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final config = widget.state.matchConfig;
-    final minScore = (config['minScore'] as num?)?.toDouble() ?? 75;
+    final minScore = (config['minScore'] as num?)?.toDouble();
+    if (minScore == null || minScore < 50 || minScore > 95) {
+      return _page([
+        AdminHeader(title: 'Konfigurasi matching', back: true, onBack: widget.state.back),
+        const Text('Ambang kecocokan belum tersedia.'),
+        TButton(label: 'Muat ulang', onTap: () =>
+            widget.state.loadWithFeedback(widget.state.loadMatchConfig())),
+      ]);
+    }
     final value = _value ?? minScore;
     return _page([
       AdminHeader(
@@ -3181,7 +3220,7 @@ class _MatchingConfigState extends State<MatchingConfig> {
                   await widget.state.saveMinimumMatchScore(value.round());
                   widget.state.showToast('Konfigurasi matching diperbarui.');
                 } on ApiException catch (err) {
-                  widget.state.showToast(err.message);
+                  widget.state.showError(err.message);
                 } finally {
                   if (mounted) setState(() => _saving = false);
                 }
@@ -3294,7 +3333,7 @@ class AdminMore extends StatelessWidget {
             title: 'Belum ada log dimuat',
             text: 'Muat log aktivitas admin dari server.',
           ),
-          TButton(label: 'Muat log', onTap: () => state.loadActivityLogs()),
+          TButton(label: 'Muat log', onTap: () => state.loadWithFeedback(state.loadActivityLogs())),
         ],
         for (var i = 0; i < logs.length; i++)
           IntrinsicHeight(

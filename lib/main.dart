@@ -75,7 +75,7 @@ class _TemuAppState extends State<TemuApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Temu Unair',
+      title: 'TemuUnair',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       home: AnimatedBuilder(
@@ -217,7 +217,8 @@ class _TemuAppState extends State<TemuApp> {
       children: [
         _content(session, route),
         if (isRoot) BottomNav(role: session, route: route, onGo: _state.go),
-        if (_state.toastText != null) ToastBar(text: _state.toastText!),
+        if (_state.toastText != null)
+          ToastBar(text: _state.toastText!, isError: _state.toastIsError),
       ],
     );
   }
@@ -344,14 +345,10 @@ class _TemuAppState extends State<TemuApp> {
       return AdminItemDetail(state: _state, item: item);
     }
     if (route == 'admin-register') {
-      return AdminForm(state: _state, title: 'Registrasi barang fisik');
+      return AdminCreateReport(state: _state);
     }
     if (route == 'admin-retrieval') {
-      return AdminForm(
-        state: _state,
-        title: 'Proses pengambilan barang',
-        retrieval: true,
-      );
+      return HandoversScreen(state: _state);
     }
     if (route == 'admin-users') return AdminUsers(state: _state);
     if (route.startsWith('admin-user:')) {
@@ -636,23 +633,10 @@ class _LogoutPage extends StatelessWidget {
   }
 }
 
-class _ReportSuspicious extends StatefulWidget {
+class _ReportSuspicious extends StatelessWidget {
   const _ReportSuspicious({required this.state});
 
   final AppState state;
-
-  @override
-  State<_ReportSuspicious> createState() => _ReportSuspiciousState();
-}
-
-class _ReportSuspiciousState extends State<_ReportSuspicious> {
-  final _reason = TextEditingController();
-
-  @override
-  void dispose() {
-    _reason.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -664,32 +648,18 @@ class _ReportSuspiciousState extends State<_ReportSuspicious> {
           AppHeader(
             title: 'Laporkan informasi',
             back: true,
-            onBack: widget.state.back,
+            onBack: state.back,
           ),
           const InfoNote(
             text: 'Bantu kami menjaga keamanan komunitas. Laporan akan ditinjau oleh petugas Lost & Found.',
             icon: 'shield',
           ),
           const SizedBox(height: 16),
-          TField(
-            label: 'Alasan pelaporan',
-            child: TextField(
-              controller: _reason,
-              maxLines: 4,
-              decoration: tInputDecoration(
-                hint: 'Jelaskan informasi yang mencurigakan...',
-              ),
-            ),
-          ),
+          const InlineError('Buka detail barang yang ingin dilaporkan, lalu pilih Laporkan informasi.'),
           const SizedBox(height: 20),
           TButton(
-            label: 'Kirim laporan',
-            onTap: () {
-              widget.state.back();
-              widget.state.showToast(
-                'Laporan diterima dan akan ditinjau petugas.',
-              );
-            },
+            label: 'Kembali',
+            onTap: state.back,
           ),
         ],
       ),

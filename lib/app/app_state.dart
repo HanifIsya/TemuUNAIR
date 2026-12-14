@@ -60,6 +60,7 @@ class AppState extends ChangeNotifier {
   bool handoverCompleted = false;
 
   String? toastText;
+  bool toastIsError = false;
   Timer? _toastTimer;
 
   SharedPreferences? _prefs;
@@ -134,7 +135,9 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     await loadInitial();
-    showToast('Login berhasil. Selamat datang, ${me!.firstName}!');
+    if (me != null && loadError == null && toastText == null) {
+      showToast('Login berhasil. Selamat datang, ${me!.firstName}!');
+    }
   }
 
   Future<void> logout() async {
@@ -199,7 +202,7 @@ class AppState extends ChangeNotifier {
   void _onUnauthorized() {
     if (session != null) {
       expireSession();
-      showToast('Sesi berakhir. Silakan masuk kembali.');
+      showError('Sesi berakhir. Silakan masuk kembali.');
     }
   }
 
@@ -222,10 +225,10 @@ class AppState extends ChangeNotifier {
       }
     } on ApiException catch (err) {
       loadError = err.message;
-      showToast(err.message);
+      showError(err.message);
     } catch (err) {
-      loadError = 'Gagal memuat data: $err';
-      showToast(loadError!);
+      loadError = 'Gagal memuat data. Coba muat ulang.';
+      showError(loadError!);
     } finally {
       loading = false;
       notifyListeners();
@@ -277,8 +280,8 @@ class AppState extends ChangeNotifier {
       final data = await api.get('/conversations');
       conversations = _list(data, Conversation.fromJson);
       handoverCompleted = conversations.any((c) => c.locked);
-    } catch (_) {
-      conversations = [];
+    } on ApiException catch (err) {
+      if (!err.isUnauthorized) showError('Percakapan gagal dimuat. ${err.message}');
     }
     notifyListeners();
   }
@@ -344,10 +347,21 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void showToast(String text) {
+  void showError(String text) => showToast(text, isError: true);
+
+  Future<void> loadWithFeedback(Future<void> request) async {
+    try {
+      await request;
+    } on ApiException catch (err) {
+      if (!err.isUnauthorized) showError(err.message);
+    }
+  }
+
+  void showToast(String text, {bool isError = false}) {
     toastText = text;
+    toastIsError = isError;
     _toastTimer?.cancel();
-    _toastTimer = Timer(const Duration(milliseconds: 2600), () {
+    _toastTimer = Timer(Duration(milliseconds: isError ? 5500 : 2600), () {
       toastText = null;
       notifyListeners();
     });
@@ -565,7 +579,13 @@ class AppState extends ChangeNotifier {
     );
     final report = Report.fromJson(data as Map<String, dynamic>);
     _cache(report);
-    await _loadUserCore();
+    try {
+      await _loadUserCore();
+    } on ApiException catch (err) {
+      if (!err.isUnauthorized) {
+        showError('Laporan tersimpan. Muat ulang daftar untuk melihatnya.');
+      }
+    }
     notifyListeners();
     return report;
   }
@@ -642,7 +662,7 @@ class AppState extends ChangeNotifier {
       }
       _replaceSavedFlag(kode, !nowSaved);
       notifyListeners();
-      if (err is ApiException) showToast(err.message);
+      if (err is ApiException) showError(err.message);
     }
   }
 
@@ -819,7 +839,7 @@ class AppState extends ChangeNotifier {
       activeConversationId = handover.conversationId;
       go(handover.status == 'selesai' ? 'handover-complete' : 'appointment-confirm');
     } on ApiException catch (err) {
-      showToast(err.message);
+      showError(err.message);
     }
   }
 
@@ -856,10 +876,16 @@ class AppState extends ChangeNotifier {
     final map = (data as Map).cast<String, dynamic>();
     handoverCompleted = true;
     await _loadConversations();
-    if (isAdmin) {
-      await _loadAdminCore();
-    } else {
-      await _loadUserCore();
+    try {
+      if (isAdmin) {
+        await _loadAdminCore();
+      } else {
+        await _loadUserCore();
+      }
+    } on ApiException catch (err) {
+      if (!err.isUnauthorized) {
+        showError('Serah terima selesai. Muat ulang daftar untuk melihat perubahan.');
+      }
     }
     return map;
   }
@@ -892,27 +918,36 @@ class AppState extends ChangeNotifier {
       final data = await api.get('/notifications');
       notifications = _list(data, AppNotification.fromJson);
       notifyListeners();
-    } catch (_) {}
+    } on ApiException catch (err) {
+      if (!err.isUnauthorized) showError('Notifikasi gagal dimuat. ${err.message}');
+    }
   }
 
   Future<void> markRead(int id) async {
+    try {
+      await api.post('/notifications/$id/read');
+    } on ApiException catch (err) {
+      if (!err.isUnauthorized) showError('Gagal menandai notifikasi. ${err.message}');
+      return;
+    }
     notifications = notifications
         .map((n) => n.id == id ? n.copyWith(unread: false) : n)
         .toList();
     notifyListeners();
-    try {
-      await api.post('/notifications/$id/read');
-    } catch (_) {}
   }
 
   Future<void> markAllRead() async {
-    notifications = notifications
-        .map((n) => n.copyWith(unread: false))
-        .toList();
-    notifyListeners();
+    final ids = notifications.map((n) => n.id).toSet();
     try {
       await api.post('/notifications/read-all');
-    } catch (_) {}
+    } on ApiException catch (err) {
+      if (!err.isUnauthorized) showError('Gagal menandai semua notifikasi. ${err.message}');
+      return;
+    }
+    notifications = notifications
+        .map((n) => ids.contains(n.id) ? n.copyWith(unread: false) : n)
+        .toList();
+    notifyListeners();
   }
 
   // ---------------------------------------------------------------------------
@@ -956,9 +991,14 @@ class AppState extends ChangeNotifier {
           ? data['report'] as Map<String, dynamic>
           : data,
     );
-    await loadAdminReports();
-    await loadInventory();
-    await loadAdminDashboard();
+    try {
+      await _loadAdminCore();
+      showToast('Laporan admin berhasil dibuat.');
+    } on ApiException catch (err) {
+      if (!err.isUnauthorized) {
+        showError('Laporan tersimpan. Muat ulang daftar untuk melihatnya.');
+      }
+    }
     notifyListeners();
     return report;
   }

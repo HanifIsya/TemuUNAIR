@@ -26,6 +26,7 @@ class ClaimsScreen extends StatefulWidget {
 
 class _ClaimsScreenState extends State<ClaimsScreen> {
   bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -37,6 +38,9 @@ class _ClaimsScreenState extends State<ClaimsScreen> {
     setState(() => _loading = true);
     try {
       await widget.state.loadClaims();
+      _loadError = null;
+    } on ApiException catch (err) {
+      _loadError = err.message;
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -48,7 +52,7 @@ class _ClaimsScreenState extends State<ClaimsScreen> {
       widget.state.showToast('Klaim disetujui dan percakapan dibuat.');
       await _load();
     } on ApiException catch (err) {
-      widget.state.showToast(err.message);
+      widget.state.showError(err.message);
     }
   }
 
@@ -59,14 +63,17 @@ class _ClaimsScreenState extends State<ClaimsScreen> {
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.bg,
         title: const Text('Tolak klaim?'),
-        content: TextField(
-          controller: note,
-          maxLines: 3,
-          decoration: tInputDecoration(hint: 'Alasan penolakan (min. 5 karakter)'),
-        ),
+        scrollable: true,
+        content: ReasonField(note, minimum: 5, maximum: 500),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Tolak')),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: note,
+            builder: (context, value, _) => TextButton(
+              onPressed: value.text.trim().length < 5 ? null : () => Navigator.pop(context, true),
+              child: const Text('Tolak'),
+            ),
+          ),
         ],
       ),
     );
@@ -76,7 +83,7 @@ class _ClaimsScreenState extends State<ClaimsScreen> {
         widget.state.showToast('Klaim ditolak.');
         await _load();
       } on ApiException catch (err) {
-        widget.state.showToast(err.message);
+        widget.state.showError(err.message);
       }
     }
     note.dispose();
@@ -88,7 +95,7 @@ class _ClaimsScreenState extends State<ClaimsScreen> {
       widget.state.showToast('Klaim dibatalkan.');
       await _load();
     } on ApiException catch (err) {
-      widget.state.showToast(err.message);
+      widget.state.showError(err.message);
     }
   }
 
@@ -102,7 +109,10 @@ class _ClaimsScreenState extends State<ClaimsScreen> {
           padding: EdgeInsets.symmetric(vertical: 50),
           child: Center(child: CircularProgressIndicator()),
         )
-      else if (claims.isEmpty)
+      else if (_loadError != null) ...[
+        InlineError(_loadError!),
+        TButton(label: 'Coba lagi', onTap: _load),
+      ] else if (claims.isEmpty)
         const EmptyState(
           icon: 'shield',
           title: 'Belum ada klaim',
@@ -209,6 +219,7 @@ class HandoversScreen extends StatefulWidget {
 
 class _HandoversScreenState extends State<HandoversScreen> {
   bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -220,6 +231,9 @@ class _HandoversScreenState extends State<HandoversScreen> {
     setState(() => _loading = true);
     try {
       await widget.state.loadHandovers();
+      _loadError = null;
+    } on ApiException catch (err) {
+      _loadError = err.message;
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -235,7 +249,10 @@ class _HandoversScreenState extends State<HandoversScreen> {
           padding: EdgeInsets.symmetric(vertical: 50),
           child: Center(child: CircularProgressIndicator()),
         )
-      else if (handovers.isEmpty)
+      else if (_loadError != null) ...[
+        InlineError(_loadError!),
+        TButton(label: 'Coba lagi', onTap: _load),
+      ] else if (handovers.isEmpty)
         const EmptyState(
           icon: 'shield',
           title: 'Belum ada serah terima',
@@ -345,7 +362,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                   widget.state.showToast('Profil diperbarui.');
                   widget.state.back();
                 } on ApiException catch (err) {
-                  widget.state.showToast(err.message);
+                  widget.state.showError(err.message);
                 } finally {
                   if (mounted) setState(() => _saving = false);
                 }

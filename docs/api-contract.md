@@ -16,6 +16,7 @@
 | Sukses | `{ "data": ... }` |
 | List | `{ "data": { "items": [...], "page": 1, "limit": 20, "total": 57 } }` — `page` (default 1), `limit` (default 20, maks 100) |
 | Error | `{ "error": "pesan Indonesia", "details"?: ... }` — 422 berisi `details.issues` dari Zod |
+| Tampilan error Android 1.0.2 | Untuk 422 gunakan `details.issues[].message` (maksimal dua pesan berbeda), dengan label Indonesia berdasarkan `path` untuk pesan teknis. Jika rincian kosong gunakan `error`. Temuan wajib menyertakan `condition`, `imageUploadId` dan `ciriKhusus` yang tidak kosong setelah trim. |
 | HTTP | 200 · 201 · 204 · 400 body rusak · 401 belum/expired login · 403 role, kepemilikan, atau **wilayah** (`"Di luar lokasi penugasan Anda."`) · 404 · 409 konflik state · 422 validasi |
 | ID | Path memakai `TMU-xxxx`, `INV-xxx`, `KLM-xxxx`, `TRX-UNAIR-xxxxx`. Percakapan/pesan/notifikasi/user/match/kategori: integer (percakapan dikirim sebagai string karena `Conversation.id: String`). |
 | Status | Objek berstatus mengirim `status` (kode) + `statusLabel`. |

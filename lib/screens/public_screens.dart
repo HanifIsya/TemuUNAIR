@@ -522,16 +522,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _fieldLabel(String text) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        color: AppColors.ink,
-      ),
-    );
-  }
+  Widget _fieldLabel(String text) => FieldLabel(text, isRequired: true);
 
   Widget _roleTabs() {
     return Container(

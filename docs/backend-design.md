@@ -769,3 +769,15 @@ Rilis Android `Temu Unair` 1.0.1+2 menggunakan logo TemuUNAIR dan ID paket
 `com.example.isit`. Build produksi memakai `TEMU_KEYSTORE` dan `TEMU_KEY_PASS`
 dari lingkungan build dengan alias `temuunair`. Tanpa keystore, hasil release
 belum ditandatangani. Pembaruan di tempat membutuhkan sertifikat yang sama.
+
+Android 1.0.2+3: label launcher `TemuUnair`, berkas `TemuUNAIR.apk`.
+Formulir menandai isian wajib dengan bintang merah. Kondisi dan ciri khusus
+nonkosong wajib untuk temuan termasuk laporan admin atas nama pengguna.
+Deskripsi pembuatan laporan di aplikasi minimal 10 karakter. Pemilih tanggal
+kejadian dibatasi sampai hari ini (WIB). Jadwal pertemuan harus di masa depan.
+Jika penyimpanan berhasil tetapi daftar gagal dimuat ulang, tampilkan peringatan
+untuk memuat ulang, bukan meminta pengguna mengirim ulang.
+Pintasan registrasi barang fisik membuka formulir admin dengan sumber titipan;
+pintasan pengambilan membuka daftar serah terima akun untuk memilih transaksi
+dan melanjutkan dengan QR. Pelaporan informasi memerlukan detail barang terkait.
+Kegagalan memuat klaim atau serah terima menawarkan percobaan ulang.
