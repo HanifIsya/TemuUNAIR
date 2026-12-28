@@ -391,8 +391,11 @@ Visibilitas ditentukan server: `report`/`avatar` → `public`; `claim_proof`/`ch
 ```
 - Kategori dari AI dipetakan ke kategori aktif (nama/slug, tanpa beda huruf besar); tidak dikenal → `categoryId: null`.
 - Warna dipetakan ke kode tetap lewat sinonim (mis. "Black" → `hitam`); tidak dikenal → `colorCode: "lainnya"` + `colorOther`.
-- `AI_SERVICE_URL` kosong, layanan error, respons tidak sesuai kontrak, atau timeout 15 detik → 200
-  `{ "data": { "available": false, "suggestions": null } }`. Tidak pernah berpura-pura; tidak wajib untuk membuat laporan.
+- AI dinonaktifkan, layanan error, respons tidak sesuai kontrak, atau timeout 15 detik → 200
+  `{ "data": { "available": false, "suggestions": null, "reason": "disabled", "message": "Layanan AI belum diaktifkan. Coba pencarian kata kunci atau lengkapi detail manual." } }`.
+  `reason`: `disabled` (konfigurasi opsional kosong), `unavailable` (error/timeout/sibuk), atau `uncertain`
+  (model abstain). `message` menjelaskan alternatif manual. Field baru bersifat aditif untuk klien lama.
+- Nama/kategori yang tidak yakin tidak diisi; warna di bawah ambang juga `null`, tanpa atribut/deskripsi warna palsu.
 - 404 bila berkas tidak ada/tidak boleh diakses; 422 bila berkas private (auto-fill hanya untuk foto `purpose=report`).
 
 ### `POST /ai/search-by-photo` — user
@@ -421,6 +424,8 @@ CLIP mendeteksi isi → deskripsi) → deskripsi dipakai sebagai kueri pencarian
 | `description` | Deskripsi hasil analisis YOLO+CLIP; bila layanan tidak mengirim `description`, backend menyusunnya dari `name` + `color` + `attributes`. Dipakai sebagai kueri pencarian. |
 | `results` | Hasil pencarian deskripsi dengan bentuk yang sama seperti `GET /reports/search`. |
 | `available` | `false` bila `AI_SERVICE_URL` kosong / layanan gagal / timeout → `{ "data": { "available": false, "description": null, "attributes": [], "confidence": null, "results": null } }`. Tidak pernah berpura-pura. |
+- Respons `available:false` juga menyertakan `reason` (`disabled`, `unavailable`, `uncertain`) dan `message`,
+  sama dengan autofill. Model yang abstain tidak diteruskan menjadi pencarian warna-saja.
 - 404 bila berkas tidak ada/tidak boleh diakses; 422 bila berkas private atau body tidak valid.
 - Hasil hanya **rekomendasi** — bukan bukti kepemilikan.
 
@@ -468,6 +473,13 @@ terbaru (`sort=recent`).
 - Hanya laporan **publik**; `ciri_khusus`/`nomor_seri` tidak pernah menjadi input (tidak bisa dicari, tidak ikut skoring).
 - `total` = jumlah seluruh laporan yang cocok; `items` = halaman dari **seluruh** kandidat yang diranking
   (tidak ada batas 200 — kandidat diambil sebagai kolom ringan, baris lengkap hanya untuk halaman yang diminta).
+- Hasil dengan skor tampilan 0 dibuang **sebelum** `total`, `sort=recent`, dan pemotongan halaman.
+  Jika kueri memuat token non-warna, sekurangnya satu token non-warna harus cocok; warna saja tidak cukup.
+  Kueri yang hanya menyebut warna tetap didukung.
+- Sinonim juga mencakup USB drive/flashdisk, papan ketik/keyboard, komputer jinjing/laptop,
+  pelindung kepala/helm, buku tulis, handbag, dan stuffed toy/boneka. Bila hasil exact kosong,
+  typo satu edit/transposisi dapat dikoreksi ke kosakata barang yang tidak ambigu. Tidak mengoreksi
+  angka/kode, token pendek, atau merek arbitrary; hasil exact selalu didahulukan.
 - `q` yang hanya berisi stopword (mis. "yang dan") → 200 dengan `total: 0`.
 
 > `GET /reports?q=` tetap tersedia sebagai pencarian cepat substring persis (filter/feed).
@@ -981,9 +993,18 @@ Bentuk flag: `{ "id": 5, "status": "baru", "statusLabel": "Baru", "reason": "…
 
 ## 10. Layanan AI (FastAPI)
 
+Deployment tanpa paket Render berbayar memakai VPS yang sama untuk storage persisten.
+`STORAGE_DRIVER=vps` mengaktifkan driver server-to-server `PUT/GET/DELETE {AI_SERVICE_URL}/files/{key}`
+dengan Bearer service token yang sama. Maksimal 5 MB, key hex+ekstensi gambar, PUT create-only (409 bila ada),
+404 untuk GET berkas hilang dan DELETE idempoten. Endpoint ini **tidak publik tanpa token**.
+URL foto aplikasi tetap `/uploads/{key}` pada backend dengan aturan akses public/private semula.
+Kegagalan VPS → 503, bukan fallback ke disk ephemeral Render. `local` hanya untuk server dengan disk persisten/development.
+
 Implementasi FastAPI tersedia di [`../ai-service`](../ai-service) dan menggunakan YOLO + CLIP. Backend memanggilnya
-**hanya bila `AI_SERVICE_URL` diisi**. Semua panggilan: `POST`, JSON, header `Authorization: Bearer <AI_SERVICE_TOKEN>`
-bila token diisi (layanan FastAPI mewajibkan token minimal 32 karakter). Timeout `/autofill`
+**hanya bila `AI_SERVICE_URL` dan token minimal 32 karakter diisi**. URL tanpa token valid adalah kesalahan
+konfigurasi, bukan mode aktif tanpa autentikasi. `AI_REQUIRED=true` menolak konfigurasi kosong saat predeploy
+(`npm run config:check`). Semua panggilan: `POST`, JSON, header `Authorization: Bearer <AI_SERVICE_TOKEN>`.
+Redirect layanan AI tidak diikuti. Timeout `/autofill`
 **15 detik**; `/embed` tetap **5 detik** agar proses pembuatan/perubahan laporan tidak tertahan lama. Deploy layanan
 dengan token wajib dan set nilai yang sama di backend.
 Respons non-2xx, timeout, atau JSON yang tidak sesuai skema di bawah dianggap gagal → backend memakai fallback
@@ -1015,6 +1036,15 @@ Response 200 (semua field opsional/nullable kecuali tipe):
 | `description` | string ≤ 500 \| null | Deskripsi siap-cari hasil CLIP. Bila diberikan, dipakai apa adanya sebagai kueri pencarian foto referensi; bila tidak, backend menyusunnya dari `name` + `color` + `attributes`. |
 | `confidence` | number 0–1 \| null | |
 
+Implementasi default memakai ambang item dan warna masing-masing 0,5 (`AI_MIN_ITEM_CONFIDENCE`,
+`AI_MIN_COLOR_CONFIDENCE`). Ini guard konservatif, **bukan probabilitas terkalibrasi**. Item tak yakin atau
+kelas "Barang pribadi" menghasilkan nama/kategori/warna/deskripsi `null` dan atribut kosong. Prompt warna
+spesifik objek; YOLO hanya memilih kelas barang, confidence ≥0,35 dan area ≥4%, selain itu memakai foto penuh.
+Warna otomatis **nonaktif secara default** (`AI_SUGGEST_COLOR=false` di layanan AI); warna diisi manual.
+`true` hanya untuk eksperimen sampai ada validasi data kampus, karena trial warna masih 3/6 benar.
+Satu request inference per proses diterima; overload → 503 + `Retry-After: 1`, backend tetap fallback.
+`GET /health` AI → 200 hanya jika model siap, selain itu 503 (tidak membutuhkan token).
+
 ### `POST {AI_SERVICE_URL}/embed`
 Request (minimal salah satu terisi):
 ```json
@@ -1033,6 +1063,10 @@ Response 200:
 Backend menyimpan embedding di `reports.text_embedding` / `image_embedding` (dipanggil saat laporan dibuat/diubah)
 dan memakai cosine similarity untuk komponen `semantic` (bila kedua laporan punya `textEmbedding`) dan `visual`.
 Untuk perbandingan yang bermakna, kedua embedding pada satu komponen harus berasal dari model yang sama.
+Mesin `rule-v2` membandingkan `embedding_model`; model berbeda → fallback leksikal dan visual diabaikan.
+Visual juga diabaikan bila kategori berbeda atau kemiripan deskripsi <0,5. Vektor non-finite/nol/dimensi
+berbeda ditolak. Saat laporan berubah, vektor lama dibuang; respons AI hanya disimpan bila snapshot
+nama/deskripsi/foto belum berubah. Tidak memakai `ciri_khusus`/nomor seri.
 
 ---
 

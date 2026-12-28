@@ -81,6 +81,26 @@ def test_image_urls_are_allowlisted_and_redirects_are_not_followed(monkeypatch):
     assert main.NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://attacker.example") is None
 
 
+def test_private_lan_image_urls_require_explicit_allowlist(monkeypatch):
+    # Backend lokal di LAN memakai http://192.168.x.x:3000/uploads/... — harus bisa diambil
+    # hanya bila host dan skema HTTP diizinkan secara eksplisit.
+    monkeypatch.setenv("AI_ALLOWED_IMAGE_HOSTS", "192.168.1.4")
+    monkeypatch.setenv("AI_ALLOW_HTTP_HOSTS", "192.168.1.4")
+    assert main._validate_image_url("http://192.168.1.4:3000/uploads/foto.png") is None
+
+    monkeypatch.setenv("AI_ALLOWED_IMAGE_HOSTS", "127.0.0.1")
+    with pytest.raises(main.HTTPException) as error:
+        main._validate_image_url("http://192.168.1.4:3000/uploads/foto.png")
+    assert error.value.status_code == 422
+
+    # Host privat yang diizinkan tetap tidak boleh memakai HTTP bila tidak ada di AI_ALLOW_HTTP_HOSTS.
+    monkeypatch.setenv("AI_ALLOWED_IMAGE_HOSTS", "192.168.1.4")
+    monkeypatch.setenv("AI_ALLOW_HTTP_HOSTS", "127.0.0.1")
+    with pytest.raises(main.HTTPException) as error:
+        main._validate_image_url("http://192.168.1.4:3000/uploads/foto.png")
+    assert error.value.status_code == 422
+
+
 def test_health_is_not_ready_without_models(monkeypatch):
     with client(monkeypatch) as api:
         assert api.get("/health").json() == {"ok": True, "ready": True}

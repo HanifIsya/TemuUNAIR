@@ -172,8 +172,14 @@ def _validate_image_url(image_url: str) -> None:
         address = ipaddress.ip_address(host)
     except ValueError:
         address = None
-    if address and not address.is_global and not address.is_loopback:
-        raise HTTPException(status_code=422, detail="Alamat gambar tidak diizinkan.")
+    if address:
+        # Metadata/link-local, multicast, reserved, dan alamat tak tentu selalu ditolak.
+        if address.is_link_local or address.is_multicast or address.is_reserved or address.is_unspecified:
+            raise HTTPException(status_code=422, detail="Alamat gambar tidak diizinkan.")
+        # Alamat privat/LAN hanya boleh bila host sudah lolos allowlist eksplisit di atas,
+        # sehingga operator memilih sendiri host yang dipercaya (mis. backend di 192.168.x.x).
+        if not address.is_global and not address.is_loopback and not address.is_private:
+            raise HTTPException(status_code=422, detail="Alamat gambar tidak diizinkan.")
     if parsed.scheme == "http" and host not in _http_hosts():
         raise HTTPException(status_code=422, detail="URL gambar publik harus memakai HTTPS.")
     if parsed.scheme == "https" and address and address.is_loopback:

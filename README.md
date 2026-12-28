@@ -1,4 +1,4 @@
-# Temu UNAIR
+?# Temu UNAIR
 
 > **Lost Today, Found Together.**
 > Platform *Lost & Found* terpusat Universitas Airlangga: lapor barang hilang dan ditemukan, cari dan cocokkan barang lewat AI, chat dengan penemu/pemilik, verifikasi kepemilikan, lalu serah terima memakai QR.
@@ -11,10 +11,10 @@ Temu UNAIR dibuat untuk civitas akademika UNAIR (mahasiswa, dosen, dan tenaga ke
 
 | | |
 |---|---|
-| **Versi** | 1.0.0 (build 1) |
-| **File APK** | **[TemuUNAIR-v1.0.0.apk](apk/TemuUNAIR-v1.0.0.apk)** — ±79 MB (78,6 MB) |
+| **Versi** | 1.0.2 (build 3) |
+| **File APK** | **[TemuUNAIR-v1.0.2.apk](apk/TemuUNAIR-v1.0.2.apk)** — ±78 MB (78,2 MB) |
 | **Tempat lain di repo ini** | Folder [`apk/`](apk/) di root repo, atau halaman [Releases terbaru](https://github.com/HanifIsya/TemuUNAIR/releases/latest) bila rilis sudah diunggah ke GitHub Releases |
-| **SHA-256** | `842f578ebaa7f6d8394da26a6c4997ddb573e4b680eb42fd907a305ce2f53fc6` |
+| **SHA-256** | `3edfe34d5619c8bc2d988a85970c6f3ea52e50a3234857e2d15ea233bc4ceca6` |
 | **Platform** | Android 7.0 (API 24) atau lebih baru |
 
 **Penting — iPhone/iOS tidak bisa memakai APK ini.** File `.apk` hanya dapat dipasang di Android. iPhone membutuhkan aplikasi `.ipa` dari App Store/TestFlight, yang **belum tersedia**. Pengguna iPhone belum dapat menggunakan Temu UNAIR saat ini.
@@ -26,13 +26,13 @@ Unduh hanya dari tautan di atas (repo ini). Jangan memasang APK Temu UNAIR dari 
 - **Android 7.0 atau lebih baru** (di bawah itu, instalasi akan ditolak). Cek di *Pengaturan → Tentang ponsel → Versi Android*.
 - **Bukan iPhone/iOS** — lihat catatan di atas.
 - **Koneksi internet aktif** — login, laporan, chat, dan foto barang semuanya melalui server, jadi aplikasi tidak berjalan offline.
-- **Ruang kosong** — file APK ±79 MB; siapkan ruang yang lebih besar untuk instalasi dan foto.
+- **Ruang kosong** — file APK ±78 MB; siapkan ruang yang lebih besar untuk instalasi dan foto.
 - **Akun Temu UNAIR** — masuk dengan NIM/NIP dan kata sandi akun yang sudah terdaftar. Belum punya akun? Hubungi petugas/admin *Lost & Found* fakultas atau gedung Anda (akun admin hanya dapat dibuat admin, bukan registrasi publik).
 - **Izin yang diminta aplikasi:** kamera (foto barang dan pindai QR serah terima) serta akses foto/galeri (memilih gambar barang). Izin diberikan saat fitur terkait dipakai.
 
 ### Cara memasang
 
-1. Ketuk tautan **[TemuUNAIR-v1.0.0.apk](apk/TemuUNAIR-v1.0.0.apk)** di atas untuk mengunduh.
+1. Ketuk tautan **[TemuUNAIR-v1.0.2.apk](apk/TemuUNAIR-v1.0.2.apk)** di atas untuk mengunduh.
 2. Buka file yang terunduh di panel notifikasi atau folder *Download*.
 3. Bila Android memblokir instalasi dari browser/file manager, ketuk **Pengaturan/Izinkan** lalu aktifkan **“Izinkan dari sumber ini”** untuk aplikasi yang Anda pakai mengunduh/membuka file, kemudian kembali.
 4. Ketuk **Instal**, tunggu hingga selesai, lalu ketuk **Buka**.
@@ -116,7 +116,7 @@ Hasil build berada di `build/app/outputs/flutter-apk/app-release.apk`.
 
 ### Cara merilis versi APK baru
 
-Tempat unduh resmi yang ditautkan di README ini ada dua dan harus selalu sinkron: **(1)** file di folder `apk/` repo ini (sudah ada untuk v1.0.0: `apk/TemuUNAIR-v1.0.0.apk`), dan **(2)** aset di [GitHub Releases](https://github.com/HanifIsya/TemuUNAIR/releases/latest).
+Tempat unduh resmi yang ditautkan di README ini ada dua dan harus selalu sinkron: **(1)** file di folder `apk/` repo ini (sudah ada untuk v1.0.2: `apk/TemuUNAIR-v1.0.2.apk`), dan **(2)** aset di [GitHub Releases](https://github.com/HanifIsya/TemuUNAIR/releases/latest).
 
 1. Naikkan `version` di `pubspec.yaml` (mis. `1.1.0+2`).
 2. Build rilis seperti perintah di atas.

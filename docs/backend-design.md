@@ -576,14 +576,39 @@ lokasi) — `ciri_khusus`/`nomor_seri` tidak pernah jadi input maupun hasil.
    kecil. Hasil diurutkan menurut relevansi (`searchScore` 0–100) atau terbaru (`sort=recent`).
    Deterministik & offline — tanpa layanan AI (embedding AI tetap dipakai untuk pencocokan laporan
    hilang ↔ temuan, `score.semantic`). Peringkat dihitung atas **seluruh** laporan yang cocok:
-   tahap 1 mengambil kolom ringan (tanpa embedding) + `total`, tahap 2 mengambil baris lengkap hanya
-   untuk halaman yang diminta, sehingga paginasi konsisten dan memori tetap kecil.
+    tahap 1 mengambil kolom ringan (tanpa embedding), tahap 2 mengambil baris lengkap hanya
+    untuk halaman yang diminta, sehingga paginasi konsisten dan memori tetap kecil.
+    Hasil berskor tampilan 0 dan hasil yang hanya cocok warna (untuk kueri berisi token non-warna)
+    dibuang sebelum `total`, sorting terbaru, dan paginasi. Kueri warna saja masih valid.
+    Kamus mencakup USB drive/flashdisk, papan ketik/keyboard, komputer jinjing/laptop, helm,
+    buku tulis, handbag, stuffed toy. Fallback satu edit/transposisi hanya untuk kosakata barang
+    yang tidak ambigu dan hanya dipakai bila hasil exact kosong; token dokumen/matching tidak dikoreksi.
 2. **Foto referensi — YOLO + CLIP** (`POST /ai/search-by-photo`). Penemu mengunggah foto referensi
    (`purpose=report`, publik agar bisa diunduh layanan AI); layanan AI memcrop objek dengan YOLO dan
    mendeteksi isi/atribut dengan CLIP; hasilnya disusun menjadi deskripsi (field `description` dari
    layanan, atau dirakit dari `name`+`color`+`attributes`), lalu deskripsi itu dipakai sebagai kueri
    pencarian (#1). Tanpa `AI_SERVICE_URL` / layanan gagal / timeout → `available:false` (tidak pernah
-   berpura-pura). Hasil tetap hanya rekomendasi, bukan bukti kepemilikan.
+    berpura-pura). Hasil tetap hanya rekomendasi, bukan bukti kepemilikan.
+    Respons nonaktif/gagal/abstain menyertakan `reason` (`disabled`/`unavailable`/`uncertain`) dan
+    pesan alternatif manual. Ambang item/warna default 0,5, prompt warna spesifik objek, crop hanya
+    kelas barang dengan confidence ≥0,35 dan area ≥4%; angka ini guard, belum kalibrasi data kampus.
+    Warna otomatis default **nonaktif** (`AI_SUGGEST_COLOR=false`); trial ambang/prompt baru masih hanya
+    3/6 saran benar. Warna manual lebih aman sampai tersedia validasi independen.
+
+Pengerasan produksi (Desember 2026):
+- `AI_REQUIRED=true` pada template deployment; URL/token kosong atau token pendek membuat predeploy gagal,
+  tidak lagi menonaktifkan fitur diam-diam. `npm run ai:check` memverifikasi health, token dan inferensi teks.
+- AI `/health` mengembalikan 503 bila model belum siap; satu inference per proses, overload ditolak 503
+  sebelum mengunduh foto. Backend menolak redirect AI dan tetap mendukung operasi manual saat AI gagal.
+- Mesin `rule-v2`: visual hanya bila model sama, kategori sama dan deskripsi ≥0,5. Model berbeda memakai
+  fallback leksikal. Embedding stale dibuang saat update; penulisan vektor memakai kondisi snapshot input.
+- Log `report_search` (total/zero-result/latensi) dan `ai_request` (outcome/latensi) tidak berisi teks kueri,
+  token, atau URL foto. Click-through/koreksi pengguna belum dikumpulkan.
+- `render.yaml` tetap **gratis** untuk backend/DB Render, tanpa persistent disk/predeploy berbayar.
+  `STORAGE_DRIVER=vps` memakai endpoint `/files/{key}` berautentikasi di VPS yang sudah ada; unggahan
+  dipersistenkan pada volume host `/opt/temuunair-ai/uploads`. Otorisasi public/private tetap pada backend.
+  Startup menjalankan validasi konfigurasi dan migrasi tanpa seed akun demo. Database Free berakhir 5 Januari 2027.
+  Prosedur dan gate rilis: [`PRODUCTION-READINESS.md`](./PRODUCTION-READINESS.md).
 
 `GET /reports?q=` tetap dipertahankan sebagai pencarian substring persis (feed/filter cepat);
 halaman pencarian memakai `GET /reports/search`.
